@@ -1,0 +1,12 @@
+# Lectura/escritura NFC (PN532 y compatibles ISO14443A)
+nfcpy>=1.0.4
+pyserial>=3.5
+
+# CLI
+click>=8.1
+
+# Utilidades
+python-dotenv>=1.0
+
+# Pruebas
+pytest>=8.0

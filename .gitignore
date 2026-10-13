@@ -1,0 +1,41 @@
+# --- Secrets / credentials: NUNCA subir nada de esto ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+config/local_settings.py
+
+# --- Dumps de tarjetas y datos de laboratorio (pueden contener claves reales) ---
+dumps/
+*.eml
+*.bin
+*.mfd
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# --- Sistema operativo / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# --- Logs ---
+*.log
+logs/
