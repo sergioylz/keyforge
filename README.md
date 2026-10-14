@@ -87,6 +87,7 @@ pytest tests/
 
 ## Documentación
 
+- [`docs/plan.md`](docs/plan.md) — plan de la entrega de progreso: alcance, hitos por día, riesgos y plan B
 - [`docs/estado.md`](docs/estado.md) — estado de cada funcionalidad y quién la desarrolló (alumno / IA / software existente)
 - [`docs/uso-ia.md`](docs/uso-ia.md) — registro de uso de IA en el desarrollo
 - [`hardware/README.md`](hardware/README.md) — esquema de conexión del circuito de validación física
