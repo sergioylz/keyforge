@@ -2,6 +2,28 @@
 
 Última actualización: 2026-10-14
 
+## Cambio de hardware justificado (lector NFC)
+
+Se sustituye el módulo PN532 genérico (placa sin USB propio, requiere soldar
+pines y cablear a un microcontrolador o adaptador USB-TTL) por un lector
+**ACS ACR122U**. Motivo: el PN532 "desnudo" introducía una dependencia de
+hardware (soldadura, cableado) ajena al objetivo de la asignatura —
+desarrollar software, no electrónica. El ACR122U:
+
+- Usa internamente la misma familia de chip NXP PN532/PN533, por lo que no
+  cambia la capa criptográfica ni de protocolo del proyecto.
+- Es compatible con `nfcpy`/`libnfc` y con las herramientas de referencia
+  del ecosistema (`mfoc`, `mfcuk`, `nfc-mfclassic`), incluida la escritura
+  de bloque 0 en magic cards necesaria para el clonado.
+- Se conecta por USB directo (CCID, plug-and-play), sin soldadura ni
+  adaptadores adicionales.
+
+Impacto en la arquitectura: ninguno a nivel de `attacks/` — es exactamente
+el caso de uso para el que existe `devices/base.py`. Cambia la
+implementación concreta de `devices/` (transporte USB en vez de serie) y
+puede que `requirements.txt` (añadir `pyusb`/`pyscard` según el backend
+elegido de `nfcpy`).
+
 Ver [`plan.md`](plan.md) para el calendario completo de los 9 días hasta
 esta entrega y el alcance objetivo (70-80% del planteamiento final).
 
