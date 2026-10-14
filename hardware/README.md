@@ -79,9 +79,27 @@ completa por sectores sobre la tarjeta (no basta con leer el UID). Esto
 es intencional: la demo tiene que demostrar que se ha roto la
 autenticación real, no solo que se ha copiado un identificador.
 
+## Sketch de Arduino y prueba manual
+
+- `hardware/arduino/relay_control/relay_control.ino` — sketch mínimo:
+  escucha un byte por serie ('o' = pulso de apertura, 'p' = ping) y
+  mueve el pin D7 (IN del relé). No corre ninguna lógica de NFC.
+- `scripts/test_lock_manual.py` — script de Python (usa
+  `keyforge.devices.lock.PhysicalLock`) para probar el circuito ya
+  montado sin pasar por el resto de KeyForge: hace ping al Arduino y,
+  con confirmación explícita, manda el pulso de apertura. Pensado
+  para generar la evidencia ("pruebas con evidencias") de que el
+  circuito físico funciona de extremo a extremo.
+
+  ```
+  python scripts/test_lock_manual.py /dev/ttyUSB0   # Linux
+  python scripts/test_lock_manual.py COM3            # Windows
+  ```
+
 ## Pendiente
 
 - [ ] Montaje físico del circuito completo
-- [ ] Prueba manual (sin código) de que el relé activa la cerradura
+- [x] Sketch de Arduino y script de prueba manual escritos
+- [ ] Prueba manual (con el script) de que el relé activa la cerradura
 - [ ] Integración con `PhysicalLock` desde el flujo de ataque
 - [ ] Captura en vídeo/fotos como evidencia para la memoria de progreso
