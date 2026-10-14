@@ -14,6 +14,9 @@ sectores → apertura física de una cerradura real.
 - Transformador 220V → 12V 2A
 - Conectores DC macho/hembra con terminales de tornillo (montaje sin soldadura)
 - Diodo 1N4007 (protección flyback en paralelo con la bobina de la cerradura)
+- Arduino (ya disponible) — hace de "interruptor remoto" entre el ordenador
+  (por USB/serie) y el pin `IN` del relé; no corre lógica de NFC ni de
+  ataque, solo recibe la orden de abrir y pone un pin digital en HIGH/LOW
 
 ### Nota sobre la cerradura elegida
 
@@ -32,24 +35,42 @@ puerta — no se usa en el MVP, queda como ampliación posible para que
 
 ## Esquema de conexión
 
+Son dos circuitos separados que no se tocan entre sí: uno de control
+(bajo voltaje, señal) y otro de potencia (12V, el que mueve la
+cerradura).
+
+**Circuito de control:**
+
 ```
-Transformador 220V→12V ──► Conector DC (terminales de tornillo)
-                                    │
-                                    ▼
-                         Entrada 12V del relé (DC+ / DC-)
-                                    │
-                         Salida del relé (NO / COM)
-                                    │
-                                    ▼
-              Cerradura de gancho (cable rojo/negro de alimentación)
-              + diodo 1N4007 en paralelo con la bobina (protección)
+Arduino (pin digital, p.ej. D7) ──► IN del relé
+Arduino 5V                      ──► VCC del relé
+Arduino GND                     ──► GND del relé
+Arduino ──(cable USB)──► ordenador donde corre KeyForge
 ```
 
-El pin de control (`IN`) del módulo de relé se conecta a un GPIO del
-ordenador/Raspberry Pi donde corre `keyforge.devices.lock.PhysicalLock`.
-Cuando ese pin recibe HIGH, el relé cierra el contacto NO↔COM y deja
-pasar los 12V hacia la cerradura durante un pulso breve (máx. 0.2s,
-forzado por código — ver `devices/lock.py`), que libera el gancho.
+**Circuito de potencia:**
+
+```
+Transformador 220V→12V ──► Conector DC (terminales de tornillo) ──► COM del relé
+                                                                          │
+                                                (el relé conecta COM↔NO al recibir HIGH en IN)
+                                                                          │
+                                                                         NO del relé
+                                                                          │
+                                       cable rojo de la cerradura (conector original cortado y
+                                       pelado — no encaja en los tornillos del relé)
+                                                                          │
+                                       + diodo 1N4007 en paralelo con la bobina (protección)
+                                                                          │
+                                       cable negro de la cerradura ──► vuelve al − del transformador
+```
+
+El Arduino no ejecuta lógica de NFC ni de ataque — es un intermediario
+simple entre el ordenador (por USB/serie) y el pin `IN` del relé.
+Cuando recibe la orden de `keyforge.devices.lock.PhysicalLock`, pone
+ese pin en HIGH durante un pulso breve (máx. 0.2s, forzado por código
+— ver `devices/lock.py`) y luego lo vuelve a poner en LOW, liberando
+el gancho de la cerradura.
 
 ## Regla de oro
 

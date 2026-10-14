@@ -1,9 +1,13 @@
 """Control del circuito de validación física: relé 5V + cerradura
 eléctrica de gancho 12V (tipo armario/taquilla).
 
-Pensado para ejecutarse en una Raspberry Pi (GPIO) controlando el pin
-IN del módulo de relé. Si el relé recibe HIGH, se cierra el contacto y
-pasa corriente a la bobina de la cerradura, que libera el gancho.
+El pin IN del módulo de relé lo controla un Arduino (conectado por USB
+al ordenador donde corre KeyForge), no un GPIO directo del ordenador:
+el Arduino solo actúa de "interruptor remoto" — recibe por serie la
+orden de abrir y pone su pin digital en HIGH/LOW, nada de lógica de
+NFC ni de ataque corre en él. Si el relé recibe HIGH en IN, cierra el
+contacto COM↔NO y pasa corriente a la bobina de la cerradura, que
+libera el gancho.
 
 A diferencia de una cerradura solenoide de puerta (que se mantiene
 energizada mientras se quiere la puerta abierta), esta es de tipo
