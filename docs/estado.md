@@ -60,7 +60,7 @@ Convenciones:
 | Clonado a magic card | ⬜ | — | — |
 | Auditoría de flota | ✅ | Alumno | Lógica y tests completos en `fleet/audit.py`; falta integrarla con el ataque real sobre hardware |
 | Validación física (relé + cerradura) | ✅ (circuito) · 🔶 (resto) | IA (código) · Alumno (hardware) | Circuito completo (Arduino + relé 5V + transformador + cerradura) montado y validado con `scripts/test_lock_manual.py`: ping y pulso de apertura confirmados contra hardware real. Falta la integración con el flujo de ataque real (abrir solo tras autenticación por sectores) |
-| Interfaz gráfica (pantalla de escaneo, resultado, clonado) | ⬜ | — | Añadida al alcance de esta entrega; decisión de framework pendiente de confirmar una vez el motor esté estable |
+| Interfaz gráfica (pantalla de escaneo, resultado, clonado) | 🔶 | IA | GUI web local (Flask, `python -m keyforge.cli gui`): detecta tarjeta y muestra UID/ATQA/SAK/tipo en vivo, botón de apertura manual de la cerradura. Deliberadamente sin autenticación/clonado todavía — se engancha cuando `attacks/` esté implementado. Framework: Flask + polling simple (decisión tomada, ver `plan.md`) |
 
 ## Qué falta rellenar en este documento
 

@@ -7,6 +7,7 @@ Comandos previstos (se van cerrando conforme avanza el desarrollo):
   attack       Lanza la recuperación de claves (diccionario + nested attack)
   clone        Clona un dump recuperado a una magic card
   fleet-audit  Audita un lote de tarjetas buscando reutilización de claves
+  gui          Arranca la interfaz web local (lectura de tarjetas + apertura manual)
 """
 
 from __future__ import annotations
@@ -54,6 +55,28 @@ def clone(dump: str) -> None:
 def fleet_audit() -> None:
     """Audita varias tarjetas en secuencia y busca claves reutilizadas."""
     click.echo("TODO: implementar bucle de auditoría de flota")
+
+
+@cli.command("gui")
+@click.option("--host", default="127.0.0.1", help="Host donde escuchar")
+@click.option("--port", default=5000, type=int, help="Puerto donde escuchar")
+def gui(host: str, port: int) -> None:
+    """Arranca la interfaz web local (lectura de tarjetas + apertura manual).
+
+    Fase de reconocimiento solamente: muestra UID/ATQA/SAK/tipo de la
+    tarjeta detectada y permite abrir la cerradura manualmente. La
+    autenticación por claves y el clonado no están aún implementados
+    (ver docs/estado.md) — cuando lo estén, es aquí donde se engancha
+    el flujo real de "autenticar → abrir solo si procede".
+    """
+    from dotenv import load_dotenv
+
+    from keyforge.web.app import create_app
+
+    load_dotenv()
+    app = create_app()
+    click.echo(f"KeyForge GUI en http://{host}:{port}  (Ctrl+C para parar)")
+    app.run(host=host, port=port, debug=False)
 
 
 if __name__ == "__main__":

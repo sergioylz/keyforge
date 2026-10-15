@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KeyForge — Control de acceso</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-border: #2a313c;
+    --ink: #e6edf3;
+    --ink-soft: #8b96a5;
+    --accent: #3ddc97;
+    --accent-soft: rgba(61, 220, 151, 0.12);
+    --danger: #ff6b6b;
+    --danger-soft: rgba(255, 107, 107, 0.12);
+    --warn: #f0b429;
+    --warn-soft: rgba(240, 180, 41, 0.12);
+    --font-head: "Space Grotesk", "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: radial-gradient(circle at 20% -10%, #15202b 0%, var(--bg) 55%);
+    color: var(--ink);
+    font-family: var(--font-head);
+    min-height: 100vh;
+    padding: 32px 20px 48px;
+  }
+
+  .wrap {
+    max-width: 640px;
+    margin: 0 auto;
+  }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 28px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+
+  h1 span { color: var(--accent); }
+
+  .scope-note {
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    margin: 0;
+  }
+
+  .status-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 500;
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    color: var(--ink-soft);
+  }
+
+  .pill .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink-soft);
+    flex-shrink: 0;
+  }
+
+  .pill.ok { color: var(--accent); border-color: rgba(61, 220, 151, 0.3); background: var(--accent-soft); }
+  .pill.ok .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  .pill.bad { color: var(--danger); border-color: rgba(255, 107, 107, 0.3); background: var(--danger-soft); }
+  .pill.bad .dot { background: var(--danger); }
+
+  .stage {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    padding: 40px 28px;
+    text-align: center;
+    margin-bottom: 20px;
+  }
+
+  .ring {
+    width: 108px;
+    height: 108px;
+    margin: 0 auto 20px;
+    border-radius: 50%;
+    border: 2px solid var(--panel-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+
+  .ring.waiting {
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+
+  .ring.present {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 6px var(--accent-soft);
+  }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(139, 150, 165, 0.25); }
+    50% { box-shadow: 0 0 0 10px rgba(139, 150, 165, 0); }
+  }
+
+  .stage-label {
+    font-size: 15px;
+    color: var(--ink-soft);
+    margin: 0 0 4px;
+  }
+
+  .stage-label.present { color: var(--ink); font-weight: 600; }
+
+  .card-fields {
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    text-align: left;
+  }
+
+  .field {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    min-width: 0;
+  }
+
+  .field .k {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-soft);
+    margin-bottom: 3px;
+  }
+
+  .field .v {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    overflow-wrap: break-word;
+  }
+
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  button.open-btn {
+    font-family: var(--font-head);
+    font-weight: 600;
+    font-size: 15px;
+    padding: 14px 20px;
+    border-radius: 12px;
+    border: none;
+    background: var(--accent);
+    color: #04140c;
+    cursor: pointer;
+    transition: transform 0.12s, opacity 0.2s;
+  }
+
+  button.open-btn:hover:not(:disabled) { transform: translateY(-1px); }
+  button.open-btn:disabled {
+    background: var(--panel-border);
+    color: var(--ink-soft);
+    cursor: not-allowed;
+  }
+
+  .open-result {
+    font-size: 13px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    display: none;
+  }
+
+  .open-result.show { display: block; }
+  .open-result.ok { background: var(--accent-soft); color: var(--accent); }
+  .open-result.bad { background: var(--danger-soft); color: var(--danger); }
+
+  footer {
+    margin-top: 28px;
+    font-size: 12px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+    border-top: 1px solid var(--panel-border);
+    padding-top: 16px;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Key<span>Forge</span> · Control de acceso</h1>
+    </header>
+    <p class="scope-note">
+      Fase de reconocimiento — detecta tarjetas reales y permite abrir la cerradura manualmente.
+      La autenticación por claves y el clonado aún están en desarrollo (ver docs/estado.md).
+    </p>
+
+    <div class="status-row">
+      <span class="pill" id="pill-reader"><span class="dot"></span><span>Lector</span></span>
+      <span class="pill" id="pill-lock"><span class="dot"></span><span>Cerradura</span></span>
+    </div>
+
+    <div class="stage">
+      <div class="ring waiting" id="ring">◌</div>
+      <p class="stage-label" id="stage-label">Acerca una tarjeta al lector…</p>
+
+      <div class="card-fields" id="card-fields" style="display:none;">
+        <div class="field"><div class="k">UID</div><div class="v" id="f-uid">—</div></div>
+        <div class="field"><div class="k">Tipo</div><div class="v" id="f-type">—</div></div>
+        <div class="field"><div class="k">ATQA</div><div class="v" id="f-atqa">—</div></div>
+        <div class="field"><div class="k">SAK</div><div class="v" id="f-sak">—</div></div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="open-btn" id="open-btn" disabled>Abrir cerradura</button>
+      <div class="open-result" id="open-result"></div>
+    </div>
+
+    <footer>
+      Esta pantalla hace polling cada segundo al propio backend de KeyForge, que mantiene
+      abierta una única conexión con el lector ACR122U (evita el problema de reconexión
+      documentado en <code>docs/estado.md</code>) y con el Arduino que controla el relé.
+    </footer>
+  </div>
+
+<script>
+  const ring = document.getElementById('ring');
+  const stageLabel = document.getElementById('stage-label');
+  const cardFields = document.getElementById('card-fields');
+  const pillReader = document.getElementById('pill-reader');
+  const pillLock = document.getElementById('pill-lock');
+  const openBtn = document.getElementById('open-btn');
+  const openResult = document.getElementById('open-result');
+
+  function setPill(el, label, state) {
+    el.className = 'pill' + (state === 'ok' ? ' ok' : state === 'bad' ? ' bad' : '');
+    el.querySelector('span:last-child').textContent = label;
+  }
+
+  async function refresh() {
+    let data;
+    try {
+      const res = await fetch('/api/status');
+      data = await res.json();
+    } catch (e) {
+      setPill(pillReader, 'Backend no responde', 'bad');
+      return;
+    }
+
+    setPill(pillReader, data.reader.connected ? 'Lector conectado' : 'Lector desconectado', data.reader.connected ? 'ok' : 'bad');
+    setPill(pillLock, data.lock.connected ? 'Cerradura conectada' : 'Cerradura desconectada', data.lock.connected ? 'ok' : 'bad');
+    openBtn.disabled = !data.lock.connected;
+
+    if (data.card_present && data.card) {
+      ring.className = 'ring present';
+      ring.textContent = '✓';
+      stageLabel.className = 'stage-label present';
+      stageLabel.textContent = 'Tarjeta detectada';
+      cardFields.style.display = 'grid';
+      document.getElementById('f-uid').textContent = data.card.uid;
+      document.getElementById('f-type').textContent = data.card.card_type;
+      document.getElementById('f-atqa').textContent = data.card.atqa;
+      document.getElementById('f-sak').textContent = data.card.sak;
+    } else {
+      ring.className = 'ring waiting';
+      ring.textContent = '◌';
+      stageLabel.className = 'stage-label';
+      stageLabel.textContent = data.reader.connected ? 'Acerca una tarjeta al lector…' : 'Lector no disponible';
+      cardFields.style.display = 'none';
+    }
+  }
+
+  openBtn.addEventListener('click', async () => {
+    openBtn.disabled = true;
+    try {
+      const res = await fetch('/api/open', { method: 'POST' });
+      const data = await res.json();
+      openResult.textContent = data.message;
+      openResult.className = 'open-result show ' + (data.ok ? 'ok' : 'bad');
+    } catch (e) {
+      openResult.textContent = 'No se pudo contactar con el backend.';
+      openResult.className = 'open-result show bad';
+    }
+    setTimeout(() => { openBtn.disabled = false; }, 800);
+  });
+
+  refresh();
+  setInterval(refresh, 1000);
+</script>
+</body>
+</html>

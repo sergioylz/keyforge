@@ -49,8 +49,24 @@ objetivo de que la demo sea atractiva y no dependa de leer una terminal:
 Decisión técnica: una aplicación web local (framework ligero en Python,
 tipo Flask o FastAPI + frontend simple) es más rápida de construir en el
 plazo disponible que una GUI de escritorio nativa, y es más fácil de
-grabar en vídeo para la presentación final. Se evalúa al empezar esta
-pieza, una vez el motor esté estable.
+grabar en vídeo para la presentación final. **Confirmado: Flask.**
+
+### Cambio de orden respecto al plan original (justificado)
+
+El plan original dejaba la interfaz para el Día 8, después del motor de
+ataque completo, razonando que "sin motor funcionando la interfaz no
+tiene nada que mostrar". Se adelanta una primera versión mínima al Día
+2, justo tras validar lector y cerradura, por dos motivos:
+
+1. En ese momento **sí había algo real que mostrar** (detección de
+   tarjeta + apertura de cerradura, ambas contra hardware real) — no es
+   una GUI vacía, es una GUI honesta con el alcance real de esa fecha.
+2. Sirve de evidencia visual inmediata para la memoria de progreso.
+
+Lo que **no** cambia: la autenticación/clonado siguen sin empezar, y la
+GUI no pretende aparentar que existen — el botón de apertura es manual,
+no está condicionado a ninguna autenticación todavía. Esta pieza de la
+GUI se ampliará cuando el motor de ataque esté listo, no al revés.
 
 ## Hitos por día
 

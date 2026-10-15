@@ -6,6 +6,9 @@ pyserial>=3.5    # control del relé vía Arduino (ver devices/lock.py)
 # CLI
 click>=8.1
 
+# GUI web local (fase de demo)
+flask>=3.0
+
 # Utilidades
 python-dotenv>=1.0
 
