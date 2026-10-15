@@ -36,7 +36,7 @@ Convenciones:
 | Funcionalidad | Estado | Origen | Notas |
 |---|---|---|---|
 | Capa de abstracción de dispositivo (`devices/base.py`) | ✅ | Alumno | Interfaz definida; permite añadir Proxmark3 en modo raw sin tocar `attacks/` |
-| Lectura/identificación de tarjeta (PN532) | 🔶 | — | Esqueleto en `devices/pn532.py`, integración real con nfcpy pendiente |
+| Lectura/identificación de tarjeta (ACR122U) | 🔶 | IA (código) · Alumno (hardware) | `devices/acr122u.py` implementado sobre nfcpy: conexión USB, `poll()` real (UID/ATQA/SAK), clasificación de tipo (`detect_card_type`, con tests). `authenticate()`/`read_block()`/`write_block()` siguen pendientes — son la pieza criptográfica del módulo de ataque, no de esta capa. Falta probar contra una tarjeta MIFARE Classic física (`scripts/test_reader_manual.py`) |
 | Diccionario de claves conocidas | 🔶 | — | Lógica en `attacks/known_keys.py` completa; falta probar contra hardware real |
 | Nested attack (recuperación de claves) | ⬜ | — | Interfaz definida en `attacks/nested.py`, criptoanálisis Crypto1 pendiente |
 | Estrategia adaptativa (capa de IA) | ⬜ | — | Punto de entrada definido en `core/strategy.py`, heurística inicial solo recorre sectores en orden |

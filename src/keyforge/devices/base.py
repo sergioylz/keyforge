@@ -2,9 +2,10 @@
 
 Esta es la pieza central de la arquitectura: attacks/ y fleet/ trabajan
 contra esta interfaz, nunca contra un lector concreto. Ahora mismo solo
-existe la implementación PN532Device, pero cualquier otro transceptor
-(incluido un futuro Proxmark3 en modo raw) puede añadirse implementando
-esta misma interfaz, sin tocar la lógica de ataque.
+existe la implementación ACR122UDevice (ver devices/acr122u.py), pero
+cualquier otro transceptor (incluido un futuro Proxmark3 en modo raw)
+puede añadirse implementando esta misma interfaz, sin tocar la lógica
+de ataque.
 """
 
 from __future__ import annotations
