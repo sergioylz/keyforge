@@ -27,6 +27,23 @@ elegido de `nfcpy`).
 Ver [`plan.md`](plan.md) para el calendario completo de los 9 días hasta
 esta entrega y el alcance objetivo (70-80% del planteamiento final).
 
+### Limitación de hardware detectada: reconexión entre ejecuciones
+
+Al probar `devices/acr122u.py` contra hardware real (Windows), se detectó
+que el ACR122U necesita una reconexión física (desenchufar/enchufar el
+USB) entre dos **ejecuciones separadas** del script de prueba — dentro de
+una misma ejecución (una conexión abierta, múltiples `poll()`) funciona
+sin problema. Es una rareza conocida de este lector al acceder por USB
+"en crudo" (como hace `nfcpy`) en vez de por el driver CCID oficial: al
+cerrar la conexión, el dispositivo queda en un estado que no acepta una
+reapertura inmediata.
+
+Impacto en el diseño: **ninguno**, porque KeyForge abre la conexión una
+única vez al arrancar y hace polling en bucle dentro de esa misma
+conexión — nunca reabre el lector entre lecturas de tarjetas distintas.
+El problema solo afecta al flujo de "ejecutar el script de prueba manual
+varias veces seguidas", no al uso real de la herramienta.
+
 Convenciones:
 - **Estado**: ✅ Completado · 🔶 En curso · ⬜ Pendiente
 - **Origen**: Alumno · IA · Software existente (librería de terceros)
@@ -36,7 +53,7 @@ Convenciones:
 | Funcionalidad | Estado | Origen | Notas |
 |---|---|---|---|
 | Capa de abstracción de dispositivo (`devices/base.py`) | ✅ | Alumno | Interfaz definida; permite añadir Proxmark3 en modo raw sin tocar `attacks/` |
-| Lectura/identificación de tarjeta (ACR122U) | 🔶 | IA (código) · Alumno (hardware) | `devices/acr122u.py` implementado sobre nfcpy: conexión USB, `poll()` real (UID/ATQA/SAK), clasificación de tipo (`detect_card_type`, con tests). `authenticate()`/`read_block()`/`write_block()` siguen pendientes — son la pieza criptográfica del módulo de ataque, no de esta capa. Falta probar contra una tarjeta MIFARE Classic física (`scripts/test_reader_manual.py`) |
+| Lectura/identificación de tarjeta (ACR122U) | ✅ (conexión/lectura) · 🔶 (resto) | IA (código) · Alumno (hardware) | `devices/acr122u.py` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, `poll()` real, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` siguen pendientes — son la pieza criptográfica del módulo de ataque, no de esta capa |
 | Diccionario de claves conocidas | 🔶 | — | Lógica en `attacks/known_keys.py` completa; falta probar contra hardware real |
 | Nested attack (recuperación de claves) | ⬜ | — | Interfaz definida en `attacks/nested.py`, criptoanálisis Crypto1 pendiente |
 | Estrategia adaptativa (capa de IA) | ⬜ | — | Punto de entrada definido en `core/strategy.py`, heurística inicial solo recorre sectores en orden |
