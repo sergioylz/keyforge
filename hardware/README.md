@@ -98,8 +98,8 @@ autenticación real, no solo que se ha copiado un identificador.
 
 ## Pendiente
 
-- [ ] Montaje físico del circuito completo
+- [x] Montaje físico del circuito completo
 - [x] Sketch de Arduino y script de prueba manual escritos
-- [ ] Prueba manual (con el script) de que el relé activa la cerradura
+- [x] Prueba manual (con el script) de que el relé activa la cerradura
 - [ ] Integración con `PhysicalLock` desde el flujo de ataque
 - [ ] Captura en vídeo/fotos como evidencia para la memoria de progreso

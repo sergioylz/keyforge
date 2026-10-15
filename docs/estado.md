@@ -59,7 +59,7 @@ Convenciones:
 | Estrategia adaptativa (capa de IA) | ⬜ | — | Punto de entrada definido en `core/strategy.py`, heurística inicial solo recorre sectores en orden |
 | Clonado a magic card | ⬜ | — | — |
 | Auditoría de flota | ✅ | Alumno | Lógica y tests completos en `fleet/audit.py`; falta integrarla con el ataque real sobre hardware |
-| Validación física (relé + cerradura) | 🔶 | IA (código) · Alumno (hardware) | `devices/lock.py` controla el relé por USB/serie contra un Arduino (`hardware/arduino/relay_control/relay_control.ino`); script de prueba manual en `scripts/test_lock_manual.py`. Falta el montaje físico del circuito y la integración con el flujo de ataque real |
+| Validación física (relé + cerradura) | ✅ (circuito) · 🔶 (resto) | IA (código) · Alumno (hardware) | Circuito completo (Arduino + relé 5V + transformador + cerradura) montado y validado con `scripts/test_lock_manual.py`: ping y pulso de apertura confirmados contra hardware real. Falta la integración con el flujo de ataque real (abrir solo tras autenticación por sectores) |
 | Interfaz gráfica (pantalla de escaneo, resultado, clonado) | ⬜ | — | Añadida al alcance de esta entrega; decisión de framework pendiente de confirmar una vez el motor esté estable |
 
 ## Qué falta rellenar en este documento
