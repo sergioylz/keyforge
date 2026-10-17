@@ -1,20 +1,16 @@
-"""GUI web local de KeyForge — fase de demo mínima.
+"""GUI web local de KeyForge: control de acceso de la demo.
 
-Deliberadamente limitada a lo que hoy funciona de verdad contra
-hardware real: detectar una tarjeta (UID/ATQA/SAK/tipo) y abrir la
-cerradura manualmente. No incluye autenticación ni clonado porque esas
-piezas (`authenticate()`/`read_block()`/`write_block()` y el módulo de
-ataque) todavía no están implementadas — ver docs/estado.md. Cuando
-esas piezas existan, esta misma GUI es donde se engancha el flujo real
-de "autenticar → abrir solo si la tarjeta es la correcta".
+Qué hace:
+- Muestra en vivo la tarjeta presente en el lector (UID, tipo, ATR).
+- Permite asignar UNA tarjeta a la cerradura (`keyforge.access`). Con una
+  tarjeta asignada no se puede asignar otra hasta quitar la asignación.
+- Cuando aparece una tarjeta y hay una asignada, verifica el UID y la
+  autenticación del sector y abre la cerradura solo si pasa.
 
-Arquitectura: Flask sirviendo una página que hace polling a /api/status
-cada segundo (más simple que WebSockets para el alcance de esta
-entrega, y suficiente — no hace falta tiempo real estricto para una
-demo). Un hilo en segundo plano mantiene la conexión con el lector
-abierta y hace polling continuo del hardware, evitando así el problema
-de reconexión del ACR122U documentado en estado.md (que solo aparece
-al abrir/cerrar la conexión repetidamente, no al mantenerla abierta).
+Arquitectura: Flask + polling de la página a /api/status cada segundo.
+Un hilo en segundo plano hace polling del lector; todo acceso al lector
+(polling, asignar, verificar) se serializa con `device_lock`, porque el
+lector no admite operaciones concurrentes.
 """
 
 from __future__ import annotations
@@ -26,11 +22,19 @@ from dataclasses import dataclass, field
 
 from flask import Flask, jsonify, render_template
 
+from keyforge.access import (
+    AccessController,
+    AlreadyAssignedError,
+    AssignmentError,
+)
 from keyforge.devices.acr122u import ACR122UDevice
 from keyforge.devices.lock import PhysicalLock
 
 POLL_INTERVAL_SECONDS = 0.4
 CARD_PRESENCE_GRACE_SECONDS = 1.5
+# Sondeos seguidos sin tarjeta para considerar que se retiró y volver a
+# "armar" la verificación (evita reabrir si el sondeo parpadea).
+ABSENT_POLLS_TO_REARM = 2
 
 
 @dataclass
@@ -49,51 +53,24 @@ class AppState:
     last_open_ok: bool | None = None
     last_open_message: str | None = None
 
-
-def _poll_reader_loop(device: ACR122UDevice, state: AppState, stop_event: threading.Event) -> None:
-    while not stop_event.is_set():
-        try:
-            identity = device.poll()
-        except Exception as exc:  # noqa: BLE001 - un fallo de hardware no debe tumbar el hilo
-            with state.lock:
-                state.reader_connected = False
-                state.reader_error = str(exc)
-            time.sleep(POLL_INTERVAL_SECONDS)
-            continue
-
-        with state.lock:
-            state.reader_connected = True
-            state.reader_error = None
-            if identity is not None:
-                state.card = {
-                    "uid": identity.uid,
-                    "atqa": identity.atqa,
-                    "sak": identity.sak,
-                    "card_type": identity.card_type.value,
-                }
-                state.card_last_seen = time.monotonic()
-
-        time.sleep(POLL_INTERVAL_SECONDS)
+    last_access: dict | None = None  # {"granted", "reason", "uid", "opened"}
 
 
 def create_app() -> Flask:
     app = Flask(__name__)
     state = AppState()
+    access = AccessController()
+    device_lock = threading.RLock()  # serializa todo acceso al lector
+    lock_io = threading.Lock()  # serializa los comandos al Arduino
 
-    # --- Lector: se conecta una única vez al arrancar la app, y se deja
-    # abierto para siempre (polling en bucle dentro de esa conexión) ---
-    # esto es justo lo que evita el bug de reconexión del ACR122U.
+    # --- Lector: una única conexión durante toda la vida de la app ---
     reader = ACR122UDevice()
+    reader_ok = False
     try:
         reader.connect()
+        reader_ok = True
         state.reader_connected = True
-        stop_event = threading.Event()
-        poll_thread = threading.Thread(
-            target=_poll_reader_loop, args=(reader, state, stop_event), daemon=True
-        )
-        poll_thread.start()
     except Exception as exc:  # noqa: BLE001
-        state.reader_connected = False
         state.reader_error = str(exc)
 
     # --- Cerradura: opcional, solo si hay puerto configurado ---
@@ -105,10 +82,83 @@ def create_app() -> Flask:
             lock_device.setup()
             state.lock_device_connected = True
         except Exception as exc:  # noqa: BLE001
-            state.lock_device_connected = False
             state.lock_device_error = str(exc)
     else:
         state.lock_device_error = "KEYFORGE_LOCK_PORT no configurado (ver config/.env.example)"
+
+    def pulse_lock() -> tuple[bool, str]:
+        if lock_device is None or not state.lock_device_connected:
+            return False, "La cerradura no está conectada."
+        try:
+            with lock_io:
+                confirmed = lock_device.open_lock()
+        except Exception as exc:  # noqa: BLE001
+            return False, str(exc)
+        return confirmed, (
+            "Pulso enviado y confirmado por el Arduino."
+            if confirmed
+            else "Se envió el comando pero el Arduino no confirmó el pulso."
+        )
+
+    def handle_new_card(identity) -> None:
+        """Se ejecuta una vez cada vez que una tarjeta entra en el campo."""
+        reader.release_card()
+        if not access.is_assigned:
+            return
+        decision = access.verify(reader, identity)
+        opened = False
+        message = decision.reason
+        if decision.granted:
+            opened, open_msg = pulse_lock()
+            message = f"{decision.reason} {open_msg}"
+        with state.lock:
+            state.last_access = {
+                "granted": decision.granted,
+                "opened": opened,
+                "reason": message,
+                "uid": identity.uid,
+            }
+
+    def poll_loop() -> None:
+        armed = True
+        absent = 0
+        while True:
+            try:
+                with device_lock:
+                    identity = reader.poll()
+                    if identity is not None and armed:
+                        armed = False
+                        handle_new_card(identity)
+            except Exception as exc:  # noqa: BLE001 - un fallo de hardware no debe tumbar el hilo
+                with state.lock:
+                    state.reader_connected = False
+                    state.reader_error = str(exc)
+                time.sleep(POLL_INTERVAL_SECONDS)
+                continue
+
+            with state.lock:
+                state.reader_connected = True
+                state.reader_error = None
+                if identity is not None:
+                    state.card = {
+                        "uid": identity.uid,
+                        "atr": identity.atr,
+                        "card_type": identity.card_type.value,
+                    }
+                    state.card_last_seen = time.monotonic()
+
+            if identity is None:
+                absent += 1
+                if absent >= ABSENT_POLLS_TO_REARM:
+                    armed = True
+            else:
+                absent = 0
+            time.sleep(POLL_INTERVAL_SECONDS)
+
+    if reader_ok:
+        threading.Thread(target=poll_loop, daemon=True).start()
+
+    # --- Rutas ---
 
     @app.route("/")
     def index():
@@ -116,6 +166,7 @@ def create_app() -> Flask:
 
     @app.route("/api/status")
     def api_status():
+        assigned_uid = access.assigned_uid
         with state.lock:
             card_present = (
                 state.card is not None
@@ -123,44 +174,56 @@ def create_app() -> Flask:
             )
             return jsonify(
                 {
-                    "reader": {
-                        "connected": state.reader_connected,
-                        "error": state.reader_error,
-                    },
+                    "reader": {"connected": state.reader_connected, "error": state.reader_error},
                     "lock": {
                         "connected": state.lock_device_connected,
                         "error": state.lock_device_error,
                     },
                     "card_present": card_present,
                     "card": state.card if card_present else None,
-                    "last_open": {
-                        "ok": state.last_open_ok,
-                        "message": state.last_open_message,
+                    "access": {
+                        "assigned": assigned_uid is not None,
+                        "assigned_uid": assigned_uid,
+                        "last": state.last_access,
                     },
+                    "last_open": {"ok": state.last_open_ok, "message": state.last_open_message},
                 }
             )
 
+    @app.route("/api/assign", methods=["POST"])
+    def api_assign():
+        if access.is_assigned:
+            return jsonify({"ok": False, "message": "Ya hay una tarjeta asignada."}), 409
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            reader.release_card()
+            try:
+                access.assign(reader, identity)
+            except AlreadyAssignedError as exc:
+                return jsonify({"ok": False, "message": str(exc)}), 409
+            except AssignmentError as exc:
+                return jsonify({"ok": False, "message": str(exc)}), 400
+        with state.lock:
+            state.last_access = None
+        return jsonify({"ok": True, "message": f"Tarjeta {identity.uid} asignada."})
+
+    @app.route("/api/unassign", methods=["POST"])
+    def api_unassign():
+        access.clear()
+        with state.lock:
+            state.last_access = None
+        return jsonify({"ok": True, "message": "Asignación eliminada."})
+
     @app.route("/api/open", methods=["POST"])
     def api_open():
-        if lock_device is None or not state.lock_device_connected:
-            return jsonify({"ok": False, "message": "La cerradura no está conectada."}), 400
-
-        try:
-            confirmed = lock_device.open_lock()
-        except Exception as exc:  # noqa: BLE001
-            with state.lock:
-                state.last_open_ok = False
-                state.last_open_message = str(exc)
-            return jsonify({"ok": False, "message": str(exc)}), 500
-
+        """Apertura manual de prueba: NO comprueba ninguna tarjeta."""
+        ok, message = pulse_lock()
         with state.lock:
-            state.last_open_ok = confirmed
-            state.last_open_message = (
-                "Pulso enviado y confirmado por el Arduino."
-                if confirmed
-                else "Se envió el comando pero el Arduino no confirmó el pulso."
-            )
-
-        return jsonify({"ok": confirmed, "message": state.last_open_message})
+            state.last_open_ok = ok
+            state.last_open_message = message
+        status = 200 if ok else (400 if lock_device is None else 500)
+        return jsonify({"ok": ok, "message": message}), status
 
     return app

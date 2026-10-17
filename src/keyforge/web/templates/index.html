@@ -209,6 +209,29 @@
   .open-result.ok { background: var(--accent-soft); color: var(--accent); }
   .open-result.bad { background: var(--danger-soft); color: var(--danger); }
 
+  .access {
+    margin-top: 18px;
+    padding: 16px;
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .access h2 { font-family: var(--font-head); font-size: 14px; margin: 0; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+  .access .assigned-line { font-size: 14px; }
+  .access .assigned-line code { font-family: var(--font-mono); }
+  .access-verdict { font-size: 13px; padding: 10px 12px; border-radius: 10px; display: none; }
+  .access-verdict.show { display: block; }
+  .access-verdict.ok { background: var(--accent-soft); color: var(--accent); }
+  .access-verdict.bad { background: var(--danger-soft); color: var(--danger); }
+  button.link-btn {
+    align-self: flex-start;
+    background: none; border: 1px solid var(--panel-border); color: var(--ink-soft);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+  }
+  button.link-btn:hover { color: var(--danger); border-color: var(--danger); }
+
   footer {
     margin-top: 28px;
     font-size: 12px;
@@ -225,8 +248,8 @@
       <h1>Key<span>Forge</span> · Control de acceso</h1>
     </header>
     <p class="scope-note">
-      Fase de reconocimiento — detecta tarjetas reales y permite abrir la cerradura manualmente.
-      La autenticación por claves y el clonado aún están en desarrollo (ver docs/estado.md).
+      Asigna una tarjeta a la cerradura: solo esa tarjeta, y solo si autentica, la abre.
+      El clonado aún está en desarrollo (ver docs/estado.md).
     </p>
 
     <div class="status-row">
@@ -241,13 +264,20 @@
       <div class="card-fields" id="card-fields" style="display:none;">
         <div class="field"><div class="k">UID</div><div class="v" id="f-uid">—</div></div>
         <div class="field"><div class="k">Tipo</div><div class="v" id="f-type">—</div></div>
-        <div class="field"><div class="k">ATQA</div><div class="v" id="f-atqa">—</div></div>
-        <div class="field"><div class="k">SAK</div><div class="v" id="f-sak">—</div></div>
+        <div class="field"><div class="k">ATR</div><div class="v" id="f-atr">—</div></div>
       </div>
     </div>
 
+    <div class="access" id="access">
+      <h2>Tarjeta autorizada</h2>
+      <div class="assigned-line" id="assigned-line">Ninguna tarjeta asignada.</div>
+      <button class="open-btn" id="assign-btn" disabled>Asignar esta tarjeta a la cerradura</button>
+      <div class="access-verdict" id="access-verdict"></div>
+      <button class="link-btn" id="unassign-btn" style="display:none;">Quitar asignación</button>
+    </div>
+
     <div class="actions">
-      <button class="open-btn" id="open-btn" disabled>Abrir cerradura</button>
+      <button class="open-btn" id="open-btn" disabled>Abrir cerradura (prueba manual, sin tarjeta)</button>
       <div class="open-result" id="open-result"></div>
     </div>
 
@@ -266,6 +296,11 @@
   const pillLock = document.getElementById('pill-lock');
   const openBtn = document.getElementById('open-btn');
   const openResult = document.getElementById('open-result');
+  const assignBtn = document.getElementById('assign-btn');
+  const unassignBtn = document.getElementById('unassign-btn');
+  const assignedLine = document.getElementById('assigned-line');
+  const verdict = document.getElementById('access-verdict');
+  let assignMessage = null;
 
   function setPill(el, label, state) {
     el.className = 'pill' + (state === 'ok' ? ' ok' : state === 'bad' ? ' bad' : '');
@@ -286,6 +321,27 @@
     setPill(pillLock, data.lock.connected ? 'Cerradura conectada' : 'Cerradura desconectada', data.lock.connected ? 'ok' : 'bad');
     openBtn.disabled = !data.lock.connected;
 
+    const acc = data.access;
+    if (acc.assigned) {
+      assignedLine.innerHTML = 'Tarjeta autorizada: <code>' + acc.assigned_uid + '</code>. No se pueden asignar más.';
+      assignBtn.style.display = 'none';
+      unassignBtn.style.display = '';
+    } else {
+      assignedLine.textContent = 'Ninguna tarjeta asignada.';
+      assignBtn.style.display = '';
+      assignBtn.disabled = !(data.card_present && data.card);
+      unassignBtn.style.display = 'none';
+    }
+    if (acc.last) {
+      verdict.textContent = (acc.last.granted ? 'Acceso concedido · ' : 'Acceso denegado · ') + acc.last.reason + ' (UID ' + acc.last.uid + ')';
+      verdict.className = 'access-verdict show ' + (acc.last.granted ? 'ok' : 'bad');
+    } else if (assignMessage) {
+      verdict.textContent = assignMessage.text;
+      verdict.className = 'access-verdict show ' + (assignMessage.ok ? 'ok' : 'bad');
+    } else {
+      verdict.className = 'access-verdict';
+    }
+
     if (data.card_present && data.card) {
       ring.className = 'ring present';
       ring.textContent = '✓';
@@ -294,8 +350,7 @@
       cardFields.style.display = 'grid';
       document.getElementById('f-uid').textContent = data.card.uid;
       document.getElementById('f-type').textContent = data.card.card_type;
-      document.getElementById('f-atqa').textContent = data.card.atqa ?? '—';
-      document.getElementById('f-sak').textContent = data.card.sak ?? '—';
+      document.getElementById('f-atr').textContent = data.card.atr ?? '—';
     } else {
       ring.className = 'ring waiting';
       ring.textContent = '◌';
@@ -317,6 +372,26 @@
       openResult.className = 'open-result show bad';
     }
     setTimeout(() => { openBtn.disabled = false; }, 800);
+  });
+
+  assignBtn.addEventListener('click', async () => {
+    assignBtn.disabled = true;
+    if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará como la única autorizada. ¿Continuar?')) { return; }
+    try {
+      const res = await fetch('/api/assign', { method: 'POST' });
+      const data = await res.json();
+      assignMessage = { ok: data.ok, text: data.message };
+    } catch (e) {
+      assignMessage = { ok: false, text: 'No se pudo contactar con el backend.' };
+    }
+    refresh();
+  });
+
+  unassignBtn.addEventListener('click', async () => {
+    if (!confirm('¿Quitar la tarjeta asignada? Después se podrá asignar otra.')) { return; }
+    await fetch('/api/unassign', { method: 'POST' });
+    assignMessage = null;
+    refresh();
   });
 
   refresh();

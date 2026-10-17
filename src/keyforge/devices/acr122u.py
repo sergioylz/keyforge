@@ -100,6 +100,16 @@ class ACR122UDevice(NFCDevice):
                 pass
         self._pcsc = None
 
+    def release_card(self) -> None:
+        """Descarta la conexión persistente a la tarjeta (la siguiente
+        operación abre una nueva). Útil cuando entra una tarjeta distinta."""
+        if self._pcsc is not None:
+            try:
+                self._pcsc.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+        self._pcsc = None
+
     def poll(self) -> CardIdentity | None:
         """Busca una tarjeta en el campo del lector. Abre una conexión
         corta, lee ATR y UID y la cierra, así que se puede llamar en

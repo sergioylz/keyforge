@@ -1,0 +1,121 @@
+import pytest
+
+from keyforge.access import (
+    SECRET_BLOCK,
+    AccessController,
+    AlreadyAssignedError,
+    AssignmentError,
+)
+from keyforge.attacks.known_keys import KNOWN_KEYS
+from keyforge.core.models import CardIdentity
+from keyforge.devices.base import NFCDevice
+
+FACTORY = KNOWN_KEYS[0]
+
+
+class _FakeCard(NFCDevice):
+    """Tarjeta simulada: un diccionario de bloques y una clave de sector."""
+
+    def __init__(self, uid="aabbccdd", key=FACTORY, blocks=None):
+        self.uid = uid
+        self.key = key
+        self.blocks = dict(blocks or {})
+        self._authed = False
+
+    def identity(self):
+        return CardIdentity(uid=self.uid)
+
+    def connect(self): ...
+    def disconnect(self): ...
+    def poll(self): return self.identity()
+
+    def authenticate(self, sector, key, key_type="A"):
+        self._authed = key == self.key
+        return self._authed
+
+    def read_block(self, block):
+        assert self._authed
+        return self.blocks.get(block, b"\x00" * 16)
+
+    def write_block(self, block, data):
+        assert self._authed
+        self.blocks[block] = bytes(data)
+
+
+@pytest.fixture
+def access(tmp_path):
+    return AccessController(tmp_path / "access.json")
+
+
+def test_assign_then_verify_same_card_is_granted(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+
+    assert access.is_assigned and access.assigned_uid == "aabbccdd"
+    assert access.verify(card, card.identity()).granted
+
+
+def test_only_one_card_can_be_assigned(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+
+    other = _FakeCard(uid="11223344")
+    with pytest.raises(AlreadyAssignedError):
+        access.assign(other, other.identity())
+    assert access.assigned_uid == "aabbccdd"
+
+
+def test_clear_allows_assigning_again(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+    access.clear()
+
+    other = _FakeCard(uid="11223344")
+    access.assign(other, other.identity())
+    assert access.assigned_uid == "11223344"
+
+
+def test_card_with_different_uid_is_denied(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+
+    # clon que copia el contenido pero no el UID
+    clone = _FakeCard(uid="11223344", blocks=card.blocks)
+    decision = access.verify(clone, clone.identity())
+    assert not decision.granted and "UID" in decision.reason
+
+
+def test_same_uid_without_the_secret_is_denied(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+
+    # clon que copia el UID pero no el contenido de memoria
+    uid_only = _FakeCard(uid="aabbccdd")
+    decision = access.verify(uid_only, uid_only.identity())
+    assert not decision.granted and "secreto" in decision.reason
+
+
+def test_full_copy_with_same_uid_is_granted(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+
+    clone = _FakeCard(uid="aabbccdd", blocks=card.blocks)
+    assert access.verify(clone, clone.identity()).granted
+
+
+def test_card_with_unknown_keys_cannot_be_assigned(access):
+    card = _FakeCard(key=bytes.fromhex("112233445566"))
+    with pytest.raises(AssignmentError):
+        access.assign(card, card.identity())
+    assert not access.is_assigned
+
+
+def test_verify_without_assignment_is_denied(access):
+    card = _FakeCard()
+    assert not access.verify(card, card.identity()).granted
+
+
+def test_secret_is_written_to_the_expected_block(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+    assert len(card.blocks[SECRET_BLOCK]) == 16
