@@ -407,7 +407,7 @@
       stageLabel.textContent = 'Tarjeta detectada';
       cardFields.style.display = 'grid';
       document.getElementById('f-uid').textContent = data.card.uid;
-      document.getElementById('f-type').textContent = data.card.card_type;
+      document.getElementById('f-type').textContent = data.card.card_type_label || data.card.card_type;
       document.getElementById('f-atr').textContent = data.card.atr ?? '—';
     } else {
       ring.className = 'ring waiting';

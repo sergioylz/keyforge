@@ -153,6 +153,8 @@ def create_app() -> Flask:
                         "uid": identity.uid,
                         "atr": identity.atr,
                         "card_type": identity.card_type.value,
+                        "card_type_label": identity.card_type.label,
+                        "classic": identity.card_type.is_mifare_classic_family,
                     }
                     state.card_last_seen = time.monotonic()
 

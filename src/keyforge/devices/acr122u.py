@@ -268,11 +268,33 @@ def detect_card_type_from_atr(atr: bytes) -> CardType:
     con nombre 0x0001 = MIFARE Classic 1K y 0x0002 = MIFARE Classic 4K.
     Si el ATR no sigue ese formato, devuelve UNKNOWN en vez de fallar."""
     idx = atr.find(_PCSC_RID)
-    if idx == -1 or len(atr) < idx + len(_PCSC_RID) + 3:
+    if idx == -1:
+        return CardType.ISO14443_4 if _looks_like_iso14443_4(atr) else CardType.UNKNOWN
+    if len(atr) < idx + len(_PCSC_RID) + 3:
         return CardType.UNKNOWN
     name = atr[idx + len(_PCSC_RID) + 1 : idx + len(_PCSC_RID) + 3]
-    if name == b"\x00\x01":
-        return CardType.MIFARE_CLASSIC_1K
-    if name == b"\x00\x02":
-        return CardType.MIFARE_CLASSIC_4K
-    return CardType.UNKNOWN
+    return _PCSC_CARD_NAMES.get(bytes(name), CardType.UNKNOWN)
+
+
+# "Nombre de tarjeta" (2 bytes) del PC/SC parte 3 que reconocemos. El resto
+# de nombres de la especificación (ICODE, PicoPass, etc.) se tratan como
+# UNKNOWN de forma deliberada: no los hemos probado.
+_PCSC_CARD_NAMES = {
+    b"\x00\x01": CardType.MIFARE_CLASSIC_1K,
+    b"\x00\x02": CardType.MIFARE_CLASSIC_4K,
+    b"\x00\x03": CardType.MIFARE_ULTRALIGHT,
+    b"\x00\x26": CardType.MIFARE_MINI,
+}
+
+# Las tarjetas ISO 14443-4 (DESFire, etc.) no llevan el RID PC/SC en el ATR:
+# el lector construye el ATR con los bytes históricos del ATS y empieza por
+# 3B 8x 80 01. Es una clasificación genérica, no identifica el modelo, y
+# está pendiente de validar con una tarjeta real de este tipo.
+def _looks_like_iso14443_4(atr: bytes) -> bool:
+    return (
+        len(atr) >= 6
+        and atr[0] == 0x3B
+        and (atr[1] & 0xF0) == 0x80
+        and atr[2] == 0x80
+        and atr[3] == 0x01
+    )

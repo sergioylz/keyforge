@@ -36,8 +36,28 @@ def test_atr_4k_is_detected():
 
 
 def test_atr_with_other_card_name_is_unknown():
-    atr = bytes.fromhex("3B8F8001804F0CA0000003060300030000000068")
+    # nombre 0x0017 (PicoPass): no soportado, no debe confundirse con otra cosa
+    atr = bytes.fromhex("3B8F8001804F0CA0000003060300170000000068")
     assert detect_card_type_from_atr(atr) == CardType.UNKNOWN
+
+
+def test_atr_ultralight_and_mini_are_detected():
+    ul = bytes.fromhex("3B8F8001804F0CA0000003060300030000000068")
+    mini = bytes.fromhex("3B8F8001804F0CA0000003060300260000000068")
+    assert detect_card_type_from_atr(ul) == CardType.MIFARE_ULTRALIGHT
+    assert detect_card_type_from_atr(mini) == CardType.MIFARE_MINI
+
+
+def test_iso14443_4_style_atr_is_detected_generically():
+    assert detect_card_type_from_atr(bytes.fromhex("3B8180018080")) == CardType.ISO14443_4
+
+
+def test_only_classic_family_is_attackable():
+    assert CardType.MIFARE_CLASSIC_1K.is_mifare_classic_family
+    assert CardType.MIFARE_MINI.is_mifare_classic_family
+    assert not CardType.MIFARE_ULTRALIGHT.is_mifare_classic_family
+    assert not CardType.ISO14443_4.is_mifare_classic_family
+    assert not CardType.UNKNOWN.is_mifare_classic_family
 
 
 def test_atr_without_pcsc_rid_or_truncated_is_unknown():

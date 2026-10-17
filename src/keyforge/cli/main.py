@@ -43,7 +43,9 @@ def read() -> None:
             return
         click.echo(f"UID:  {identity.uid}")
         click.echo(f"ATR:  {identity.atr}")
-        click.echo(f"Tipo: {identity.card_type.value}")
+        click.echo(f"Tipo: {identity.card_type.label}")
+        if not identity.card_type.is_mifare_classic_family:
+            click.echo("Nota: no es MIFARE Classic; KeyForge solo audita esa familia.")
 
 
 @cli.command()
@@ -69,7 +71,10 @@ def attack(sectors: int) -> None:
             click.echo("No se detectó ninguna tarjeta.")
             return
 
-        click.echo(f"Tarjeta detectada: UID {identity.uid} ({identity.card_type.value})")
+        click.echo(f"Tarjeta detectada: UID {identity.uid} ({identity.card_type.label})")
+        if not identity.card_type.is_mifare_classic_family:
+            click.echo("Esta tarjeta no es MIFARE Classic: el ataque de claves no aplica.")
+            return
         dump = attack_card(device, identity, total_sectors=sectors)
 
         recovered = sum(1 for s in dump.sectors if s.complete)

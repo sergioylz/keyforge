@@ -18,7 +18,33 @@ class CardType(str, Enum):
 
     MIFARE_CLASSIC_1K = "mifare_classic_1k"
     MIFARE_CLASSIC_4K = "mifare_classic_4k"
+    MIFARE_MINI = "mifare_mini"
+    MIFARE_ULTRALIGHT = "mifare_ultralight"  # incluye familia NTAG/Ultralight C (mismo nombre PC/SC)
+    ISO14443_4 = "iso14443_4"  # tarjeta con APDU ISO 7816 (p. ej. DESFire, tarjetas bancarias/ID)
     UNKNOWN = "unknown"
+
+    @property
+    def is_mifare_classic_family(self) -> bool:
+        """Familia que usa Crypto1 y es objeto de la auditoría de KeyForge."""
+        return self in (
+            CardType.MIFARE_CLASSIC_1K,
+            CardType.MIFARE_CLASSIC_4K,
+            CardType.MIFARE_MINI,
+        )
+
+    @property
+    def label(self) -> str:
+        return _CARD_TYPE_LABELS[self]
+
+
+_CARD_TYPE_LABELS = {
+    CardType.MIFARE_CLASSIC_1K: "MIFARE Classic 1K",
+    CardType.MIFARE_CLASSIC_4K: "MIFARE Classic 4K",
+    CardType.MIFARE_MINI: "MIFARE Mini",
+    CardType.MIFARE_ULTRALIGHT: "MIFARE Ultralight / NTAG",
+    CardType.ISO14443_4: "ISO 14443-4 (DESFire u otra tarjeta con APDU)",
+    CardType.UNKNOWN: "Desconocida",
+}
 
 
 @dataclass
