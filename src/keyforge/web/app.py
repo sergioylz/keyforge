@@ -4,6 +4,7 @@ Qué hace:
 - Muestra en vivo la tarjeta presente en el lector (UID, tipo, ATR).
 - Permite asignar UNA tarjeta a la cerradura (`keyforge.access`). Con una
   tarjeta asignada no se puede asignar otra hasta quitar la asignación.
+- Clona una tarjeta en otra en dos pasos (leer origen, escribir destino).
 - Cuando aparece una tarjeta y hay una asignada, verifica el UID y la
   autenticación del sector y abre la cerradura solo si pasa.
 
@@ -27,6 +28,8 @@ from keyforge.access import (
     AlreadyAssignedError,
     AssignmentError,
 )
+from keyforge.clone import dump_card, save_dump, write_dump
+from keyforge.core.models import CardDump
 from keyforge.devices.acr122u import ACR122UDevice
 from keyforge.devices.lock import PhysicalLock
 
@@ -54,6 +57,10 @@ class AppState:
     last_open_message: str | None = None
 
     last_access: dict | None = None  # {"granted", "reason", "uid", "opened"}
+
+    # Clonado en dos pasos: volcado del origen en memoria hasta escribir el destino
+    clone_dump: CardDump | None = None
+    clone_result: dict | None = None
 
 
 def create_app() -> Flask:
@@ -103,8 +110,10 @@ def create_app() -> Flask:
     def handle_new_card(identity) -> None:
         """Se ejecuta una vez cada vez que una tarjeta entra en el campo."""
         reader.release_card()
-        if not access.is_assigned:
-            return
+        with state.lock:
+            cloning = state.clone_dump is not None
+        if cloning or not access.is_assigned:
+            return  # durante un clonado no se abre la cerradura
         decision = access.verify(reader, identity)
         opened = False
         message = decision.reason
@@ -187,6 +196,12 @@ def create_app() -> Flask:
                         "checks_uid": access.checks_uid,
                         "last": state.last_access,
                     },
+                    "clone": {
+                        "stage": "source_ready" if state.clone_dump else "idle",
+                        "source_uid": state.clone_dump.identity.uid if state.clone_dump else None,
+                        "blocks": len(state.clone_dump.raw_blocks) if state.clone_dump else 0,
+                        "result": state.clone_result,
+                    },
                     "last_open": {"ok": state.last_open_ok, "message": state.last_open_message},
                 }
             )
@@ -217,6 +232,63 @@ def create_app() -> Flask:
         with state.lock:
             state.last_access = None
         return jsonify({"ok": True, "message": "Asignación eliminada."})
+
+    @app.route("/api/clone/read", methods=["POST"])
+    def api_clone_read():
+        """Paso 1: vuelca la tarjeta que hay sobre el lector (origen)."""
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            reader.release_card()
+            try:
+                dump = dump_card(reader, identity)
+            except Exception as exc:  # noqa: BLE001
+                return jsonify({"ok": False, "message": f"Error leyendo la tarjeta: {exc}"}), 500
+        if not dump.raw_blocks:
+            return jsonify({"ok": False, "message": "No se pudo abrir ningún sector con las claves conocidas."}), 400
+        save_dump(dump, os.environ.get("KEYFORGE_DUMPS_DIR", "dumps"))
+        with state.lock:
+            state.clone_dump = dump
+            state.clone_result = None
+        return jsonify({"ok": True, "message": f"Origen {identity.uid} leído ({len(dump.raw_blocks)} bloques)."})
+
+    @app.route("/api/clone/write", methods=["POST"])
+    def api_clone_write():
+        """Paso 2: escribe el volcado en la tarjeta que haya ahora (destino)."""
+        body = request.get_json(silent=True) or {}
+        with state.lock:
+            dump = state.clone_dump
+        if dump is None:
+            return jsonify({"ok": False, "message": "Primero hay que leer la tarjeta origen."}), 400
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            if identity.uid == dump.identity.uid:
+                return jsonify({"ok": False, "message": "Esa es la tarjeta origen; acerca la de destino."}), 400
+            reader.release_card()
+            try:
+                report = write_dump(reader, dump, include_block0=bool(body.get("include_block0")))
+            except Exception as exc:  # noqa: BLE001
+                return jsonify({"ok": False, "message": f"Error escribiendo: {exc}"}), 500
+        result = {
+            "ok": report.ok,
+            "source_uid": dump.identity.uid,
+            "target_uid": identity.uid,
+            "written": len(report.written),
+            "failed": [{"block": b, "reason": r} for b, r in report.failed],
+        }
+        with state.lock:
+            state.clone_result = result
+            state.clone_dump = None
+        return jsonify({"ok": report.ok, **result})
+
+    @app.route("/api/clone/cancel", methods=["POST"])
+    def api_clone_cancel():
+        with state.lock:
+            state.clone_dump = None
+        return jsonify({"ok": True})
 
     @app.route("/api/open", methods=["POST"])
     def api_open():

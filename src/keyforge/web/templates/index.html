@@ -222,6 +222,8 @@
   .access .assigned-line { font-size: 14px; }
   .access .assigned-line code { font-family: var(--font-mono); }
   .access .check { font-size: 13px; color: var(--ink-soft); display: flex; gap: 8px; align-items: center; }
+  .clone-line { font-size: 14px; }
+  .clone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .access-verdict { font-size: 13px; padding: 10px 12px; border-radius: 10px; display: none; }
   .access-verdict.show { display: block; }
   .access-verdict.ok { background: var(--accent-soft); color: var(--accent); }
@@ -249,8 +251,8 @@
       <h1>Key<span>Forge</span> · Control de acceso</h1>
     </header>
     <p class="scope-note">
-      Asigna una tarjeta a la cerradura: solo esa tarjeta, y solo si autentica, la abre.
-      El clonado aún está en desarrollo (ver docs/estado.md).
+      Asigna una tarjeta a la cerradura (solo esa, y solo si autentica, la abre) y clónala
+      desde aquí mismo. La escritura del UID solo funciona en tarjetas magic.
     </p>
 
     <div class="status-row">
@@ -276,6 +278,18 @@
       <button class="open-btn" id="assign-btn" disabled>Asignar esta tarjeta a la cerradura</button>
       <div class="access-verdict" id="access-verdict"></div>
       <button class="link-btn" id="unassign-btn" style="display:none;">Quitar asignación</button>
+    </div>
+
+    <div class="access" id="clone-panel">
+      <h2>Clonar tarjeta</h2>
+      <div class="clone-line" id="clone-line">Acerca la tarjeta ORIGEN y pulsa «Leer origen».</div>
+      <label class="check" id="block0-label" style="display:none;"><input type="checkbox" id="clone-block0"> Escribir también el UID (solo tarjetas magic)</label>
+      <div class="clone-actions">
+        <button class="open-btn" id="clone-read-btn" disabled>Leer origen</button>
+        <button class="open-btn" id="clone-write-btn" style="display:none;" disabled>Escribir en esta tarjeta</button>
+        <button class="link-btn" id="clone-cancel-btn" style="display:none;">Cancelar</button>
+      </div>
+      <div class="access-verdict" id="clone-verdict"></div>
     </div>
 
     <div class="actions">
@@ -304,6 +318,14 @@
   const verdict = document.getElementById('access-verdict');
   const uidLabel = document.getElementById('uid-check-label');
   const checkUid = document.getElementById('check-uid');
+  const cloneLine = document.getElementById('clone-line');
+  const cloneReadBtn = document.getElementById('clone-read-btn');
+  const cloneWriteBtn = document.getElementById('clone-write-btn');
+  const cloneCancelBtn = document.getElementById('clone-cancel-btn');
+  const cloneVerdict = document.getElementById('clone-verdict');
+  const block0Label = document.getElementById('block0-label');
+  const cloneBlock0 = document.getElementById('clone-block0');
+  let cloneMessage = null;
   let assignMessage = null;
 
   function setPill(el, label, state) {
@@ -346,6 +368,36 @@
       verdict.className = 'access-verdict show ' + (assignMessage.ok ? 'ok' : 'bad');
     } else {
       verdict.className = 'access-verdict';
+    }
+
+    const cl = data.clone;
+    const hasCard = data.card_present && data.card;
+    if (cl.stage === 'source_ready') {
+      cloneLine.textContent = 'Origen ' + cl.source_uid + ' leído (' + cl.blocks + ' bloques). Retírala y acerca la tarjeta DESTINO.';
+      cloneReadBtn.style.display = 'none';
+      cloneWriteBtn.style.display = '';
+      cloneWriteBtn.disabled = !(hasCard && data.card.uid !== cl.source_uid);
+      cloneCancelBtn.style.display = '';
+      block0Label.style.display = '';
+    } else {
+      cloneLine.textContent = 'Acerca la tarjeta ORIGEN y pulsa «Leer origen».';
+      cloneReadBtn.style.display = '';
+      cloneReadBtn.disabled = !hasCard;
+      cloneWriteBtn.style.display = 'none';
+      cloneCancelBtn.style.display = 'none';
+      block0Label.style.display = 'none';
+    }
+    if (cl.result) {
+      const r = cl.result;
+      const msg = r.ok ? 'Clonado completado: ' + r.written + ' bloques escritos en ' + r.target_uid + '.'
+        : 'Clonado con errores en ' + r.target_uid + ': ' + r.failed.map(f => 'bloque ' + f.block + ' (' + f.reason + ')').join(', ');
+      cloneVerdict.textContent = msg;
+      cloneVerdict.className = 'access-verdict show ' + (r.ok ? 'ok' : 'bad');
+    } else if (cloneMessage) {
+      cloneVerdict.textContent = cloneMessage.text;
+      cloneVerdict.className = 'access-verdict show ' + (cloneMessage.ok ? 'ok' : 'bad');
+    } else {
+      cloneVerdict.className = 'access-verdict';
     }
 
     if (data.card_present && data.card) {
@@ -399,6 +451,20 @@
     assignMessage = null;
     refresh();
   });
+
+  async function cloneCall(url, body) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {}) });
+      const data = await res.json();
+      cloneMessage = { ok: data.ok, text: data.message || '' };
+    } catch (e) {
+      cloneMessage = { ok: false, text: 'No se pudo contactar con el backend.' };
+    }
+    refresh();
+  }
+  cloneReadBtn.addEventListener('click', () => { cloneReadBtn.disabled = true; cloneCall('/api/clone/read'); });
+  cloneWriteBtn.addEventListener('click', () => { cloneWriteBtn.disabled = true; cloneCall('/api/clone/write', { include_block0: cloneBlock0.checked }); });
+  cloneCancelBtn.addEventListener('click', () => { cloneMessage = null; cloneCall('/api/clone/cancel'); });
 
   refresh();
   setInterval(refresh, 1000);

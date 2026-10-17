@@ -16,7 +16,9 @@ un sector entero, así que es lo más delicado):
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from keyforge.attacks.known_keys import KNOWN_KEYS
 from keyforge.attacks.orchestrator import attack_card
@@ -112,3 +114,23 @@ def _write_verified(device: NFCDevice, block: int, data: bytes, report: CloneRep
         report.failed.append((block, str(exc)))
         return
     report.written.append(block)
+
+
+def save_dump(dump: CardDump, directory: str | Path) -> Path:
+    """Guarda el volcado como JSON en `directory/<uid>.json` (carpeta
+    ignorada por git: contiene las claves de la tarjeta)."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    out = directory / f"{dump.identity.uid}.json"
+    out.write_text(
+        json.dumps(
+            {
+                "uid": dump.identity.uid,
+                "blocks": {str(b): v.hex() for b, v in sorted(dump.raw_blocks.items())},
+                "keys": {str(k.sector): (k.key_a or k.key_b).hex() for k in dump.sectors if k.complete},
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return out

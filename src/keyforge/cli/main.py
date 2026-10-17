@@ -107,11 +107,9 @@ def clone(sectors: int, block0: bool, trailers: bool) -> None:
     luego pide la tarjeta DESTINO. Por defecto no toca el bloque 0 ni los
     sector trailer (ver keyforge/clone.py).
     """
-    import json
     import os
-    from pathlib import Path
 
-    from keyforge.clone import dump_card, write_dump
+    from keyforge.clone import dump_card, save_dump, write_dump
 
     with ACR122UDevice() as device:
         click.echo("Acerca la tarjeta ORIGEN al lector...")
@@ -122,20 +120,7 @@ def clone(sectors: int, block0: bool, trailers: bool) -> None:
         click.echo(f"Origen: UID {source.uid}. Volcando...")
         dump = dump_card(device, source, total_sectors=sectors)
 
-        dumps_dir = Path(os.environ.get("KEYFORGE_DUMPS_DIR", "dumps"))
-        dumps_dir.mkdir(parents=True, exist_ok=True)
-        out = dumps_dir / f"{source.uid}.json"
-        out.write_text(
-            json.dumps(
-                {
-                    "uid": source.uid,
-                    "blocks": {str(b): v.hex() for b, v in sorted(dump.raw_blocks.items())},
-                    "keys": {str(k.sector): (k.key_a or k.key_b).hex() for k in dump.sectors if k.complete},
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+        out = save_dump(dump, os.environ.get("KEYFORGE_DUMPS_DIR", "dumps"))
         click.echo(f"  {len(dump.raw_blocks)} bloques leídos, guardados en {out}")
 
         click.echo("Retira la tarjeta origen y acerca la tarjeta DESTINO...")

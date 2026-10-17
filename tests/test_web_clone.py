@@ -1,0 +1,93 @@
+import os
+import sys
+import tempfile
+import types
+
+import pytest
+
+if "serial" not in sys.modules:
+    try:
+        import serial  # noqa: F401
+    except ImportError:
+        stub = types.ModuleType("serial")
+        stub.Serial = object
+        sys.modules["serial"] = stub
+
+from keyforge.attacks.known_keys import KNOWN_KEYS
+from keyforge.core.models import CardIdentity
+from keyforge.web import app as appmod
+
+
+class _World:
+    """Dos tarjetas simuladas y cuál está sobre el lector."""
+
+    cards: dict = {}
+    current: str | None = None
+
+
+class _FakeReader(appmod.ACR122UDevice):
+    def connect(self): ...
+    def release_card(self): ...
+
+    def poll(self):
+        return CardIdentity(uid=_World.current) if _World.current else None
+
+    def authenticate(self, sector, key, key_type="A"):
+        return _World.current is not None and key == KNOWN_KEYS[0]
+
+    def read_block(self, block):
+        return _World.cards[_World.current].get(block, b"\x00" * 16)
+
+    def write_block(self, block, data):
+        _World.cards[_World.current][block] = bytes(data)
+
+
+@pytest.fixture
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("KEYFORGE_ACCESS_FILE", str(tmp_path / "access.json"))
+    monkeypatch.setenv("KEYFORGE_DUMPS_DIR", str(tmp_path / "dumps"))
+    monkeypatch.delenv("KEYFORGE_LOCK_PORT", raising=False)
+    monkeypatch.setattr(appmod, "ACR122UDevice", _FakeReader)
+    _World.cards = {
+        "aaaa": {b: bytes([b]) * 16 if b % 4 != 3 else KNOWN_KEYS[0] + bytes.fromhex("FF078069") + b"\xff" * 6 for b in range(64)},
+        "bbbb": {b: b"\x00" * 16 if b % 4 != 3 else KNOWN_KEYS[0] + bytes.fromhex("FF078069") + b"\xff" * 6 for b in range(64)},
+    }
+    _World.current = None
+    return appmod.create_app().test_client()
+
+
+def test_clone_two_steps_copies_source_into_target(client):
+    _World.current = "aaaa"
+    assert client.post("/api/clone/read").get_json()["ok"]
+    assert client.get("/api/status").get_json()["clone"]["stage"] == "source_ready"
+
+    _World.current = "bbbb"
+    result = client.post("/api/clone/write").get_json()
+
+    assert result["ok"] and result["written"] == 47
+    assert _World.cards["bbbb"][5] == _World.cards["aaaa"][5]
+    assert client.get("/api/status").get_json()["clone"]["stage"] == "idle"
+
+
+def test_write_without_reading_source_is_rejected(client):
+    _World.current = "bbbb"
+    assert client.post("/api/clone/write").status_code == 400
+
+
+def test_cannot_write_onto_the_source_card(client):
+    _World.current = "aaaa"
+    client.post("/api/clone/read")
+    assert client.post("/api/clone/write").status_code == 400
+
+
+def test_clone_then_cloned_card_is_authorized(client):
+    _World.current = "aaaa"
+    client.post("/api/assign", json={"check_uid": False})
+    client.post("/api/clone/read")
+    _World.current = "bbbb"
+    client.post("/api/clone/write")
+
+    from keyforge.access import AccessController
+    ctl = AccessController(os.environ["KEYFORGE_ACCESS_FILE"])
+    reader = _FakeReader()
+    assert ctl.verify(reader, CardIdentity(uid="bbbb")).granted
