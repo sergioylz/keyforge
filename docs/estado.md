@@ -1,6 +1,6 @@
 # Estado del desarrollo
 
-Última actualización: 2026-10-17
+Última actualización: 2026-10-17 (tarde)
 
 ## Cambio de hardware justificado (lector NFC)
 
@@ -26,6 +26,35 @@ elegido de `nfcpy`).
 
 Ver [`plan.md`](plan.md) para el calendario completo de los 9 días hasta
 esta entrega y el alcance objetivo (70-80% del planteamiento final).
+
+### Limitación de transporte detectada: poll() y authenticate() necesitan drivers distintos
+
+`authenticate()`/`read_block()`/`write_block()` están implementados
+(ver `devices/acr122u.py`) usando PC/SC (`pyscard`): el propio firmware
+del ACR122U hace la autenticación Crypto1 contra la tarjeta, nosotros
+solo mandamos la clave candidata con los pseudo-APDU estándar de ACS
+(Load Key / General Authenticate / Read-Update Binary). Esto evita
+tener que implementar Crypto1 en Python para el diccionario de claves
+conocidas.
+
+El problema: esto requiere el driver CCID/PC-SC normal de Windows,
+mientras que `poll()` (ver más abajo) usa `nfcpy` por USB directo, que
+necesita el driver libusb-win32 instalado con Zadig. Windows solo
+permite un driver vinculado al dispositivo a la vez, así que **hoy no
+se puede hacer poll() y authenticate() en la misma ejecución** con el
+mismo lector. Se documenta como limitación conocida, no se ha resuelto
+todavía — posibles vías futuras: (a) investigar si el ACR122U expone
+también UID/ATQA/SAK por PC/SC (evitando nfcpy del todo), o (b) aceptar
+el cambio de driver manual entre fases como parte del flujo de la demo.
+
+Mientras tanto, cada pieza se prueba por separado con su propio script
+(`scripts/test_reader_manual.py` para poll(), `scripts/test_auth_manual.py`
+para authenticate()) y con su driver correspondiente.
+
+Pendiente de la primera validación contra hardware real: los pseudo-APDU
+usados en `authenticate()` son el estándar documentado por ACS, pero no
+se han probado todavía contra una tarjeta física (a diferencia de
+`poll()`, que sí está validado).
 
 ### Limitación de hardware detectada: reconexión entre ejecuciones
 
@@ -53,11 +82,11 @@ Convenciones:
 | Funcionalidad | Estado | Origen | Notas |
 |---|---|---|---|
 | Capa de abstracción de dispositivo (`devices/base.py`) | ✅ | Alumno | Interfaz definida; permite añadir Proxmark3 en modo raw sin tocar `attacks/` |
-| Lectura/identificación de tarjeta (ACR122U) | ✅ (conexión/lectura) · 🔶 (resto) | IA (código) · Alumno (hardware) | `devices/acr122u.py` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, `poll()` real, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` siguen pendientes — son la pieza criptográfica del módulo de ataque, no de esta capa |
-| Diccionario de claves conocidas | ✅ (lógica + orquestación) · 🔶 (validación con hardware real) | Alumno (lógica) · IA (orquestación, tests) | `attacks/known_keys.py` completa. Nueva pieza: `attacks/orchestrator.py` conecta diccionario + estrategia + (futuro) nested attack en un único `attack_card()`, usado ya por los comandos `attack` y `fleet-audit` de la CLI. Falta probar `attack_card()` contra una tarjeta real con `authenticate()` implementado (ver fila ACR122U) |
+| Lectura/identificación de tarjeta (ACR122U) | ✅ (poll) · 🔶 (auth) | IA (código) · Alumno (hardware) | `poll()` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` ya implementados vía PC/SC (`pyscard`, ver sección "Limitación de transporte" arriba) pero **sin validar todavía contra una tarjeta física** — siguiente hito de hardware |
+| Diccionario de claves conocidas | ✅ (lógica + orquestación) · 🔶 (validación con hardware real) | Alumno (lógica) · IA (orquestación, APDUs PC/SC, tests) | `attacks/known_keys.py` completa. `attacks/orchestrator.py` conecta diccionario + estrategia + (futuro) nested attack en un único `attack_card()`, usado ya por los comandos `attack` y `fleet-audit` de la CLI. Bloqueado para probar de extremo a extremo por la limitación de transporte (arriba): hace falta el driver en modo PC/SC. El siguiente paso es `scripts/test_auth_manual.py` contra una tarjeta real |
 | Nested attack (recuperación de claves) | ⬜ | — | Interfaz definida en `attacks/nested.py` y `crypto/crypto1.py` (LFSR de 48 bits + filtro no lineal), criptoanálisis Crypto1 pendiente de implementar. `attack_card()` ya lo invoca cuando hay una clave semilla disponible, así que en cuanto deje de lanzar `NotImplementedError` se activa solo, sin tocar la orquestación. Sigue siendo el riesgo principal del proyecto (ver `plan.md`) — se aborda con calma, no de madrugada |
 | Estrategia adaptativa (capa de IA) | 🔶 | IA (heurística) · Alumno (a definir estrategia real) | Punto de entrada en `core/strategy.py` con tests propios (`tests/test_strategy.py`); heurística inicial sigue recorriendo sectores en orden. Ya está integrada de verdad en `attack_card()` — decide el orden real de ataque, no es un stub decorativo |
-| Clonado a magic card | ⬜ | — | Bloqueado por `authenticate()`/`read_block()`/`write_block()` de `ACR122UDevice`, que siguen sin implementar — requiere comandos MIFARE Classic reales (APDUs), no solo ISO14443-3 genérico |
+| Clonado a magic card | ⬜ | — | `write_block()` ya implementado (PC/SC) pero sin probar; falta además la lógica propia de clonado (volcar un dump recuperado a una magic card, incluido el bloque 0 con UID falsificado) |
 | Auditoría de flota | ✅ (lógica) · 🔶 (integración real) | Alumno (lógica) · IA (integración CLI) | Lógica y tests completos en `fleet/audit.py`. Comando `fleet-audit` ya auditará varias tarjetas reales en secuencia usando `attack_card()` por tarjeta; falta probarlo con tarjetas físicas (hoy solo verificado con tests unitarios y un dispositivo simulado) |
 | Validación física (relé + cerradura) | ✅ (circuito) · 🔶 (resto) | IA (código) · Alumno (hardware) | Circuito completo (Arduino + relé 5V + transformador + cerradura) montado y validado con `scripts/test_lock_manual.py`: ping y pulso de apertura confirmados contra hardware real. Falta la integración con el flujo de ataque real (abrir solo tras autenticación por sectores) |
 | Interfaz gráfica (pantalla de escaneo, resultado, clonado) | 🔶 | IA | GUI web local (Flask, `python -m keyforge.cli gui`): detecta tarjeta y muestra UID/ATQA/SAK/tipo en vivo, botón de apertura manual de la cerradura. Deliberadamente sin autenticación/clonado todavía — se engancha cuando `attacks/` esté implementado. Framework: Flask + polling simple (decisión tomada, ver `plan.md`) |

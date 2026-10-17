@@ -1,6 +1,7 @@
 # Lectura/escritura NFC (ACR122U y compatibles ISO14443A)
 nfcpy>=1.0.4
-pyusb>=1.2       # backend USB que usa nfcpy para hablar con el ACR122U
+pyusb>=1.2       # backend USB que usa nfcpy para hablar con el ACR122U (poll)
+pyscard>=2.0     # PC/SC: autenticación MIFARE Classic real (ver devices/acr122u.py)
 pyserial>=3.5    # control del relé vía Arduino (ver devices/lock.py)
 
 # CLI
