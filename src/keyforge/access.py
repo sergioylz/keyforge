@@ -79,13 +79,25 @@ class AccessController:
         return data["uid"] if data else None
 
     @property
+    def checks_uid(self) -> bool:
+        data = self._load()
+        return bool(data and data.get("check_uid", True))
+
+    @property
     def is_assigned(self) -> bool:
         return self._load() is not None
 
     # --- operaciones ----------------------------------------------------
 
-    def assign(self, device: NFCDevice, identity: CardIdentity) -> None:
-        """Asigna `identity` como la única tarjeta autorizada."""
+    def assign(
+        self, device: NFCDevice, identity: CardIdentity, check_uid: bool = True
+    ) -> None:
+        """Asigna `identity` como la única tarjeta autorizada.
+
+        check_uid=True exige además que el UID coincida (un clon con otro
+        UID no abre). check_uid=False comprueba solo el contenido de la
+        tarjeta, como hacen muchos sistemas reales: un clon completo, aunque
+        tenga otro UID, abre."""
         if self.is_assigned:
             raise AlreadyAssignedError(
                 "Ya hay una tarjeta asignada. Quita la asignación antes de asignar otra."
@@ -110,6 +122,7 @@ class AccessController:
 
         record = {
             "uid": identity.uid,
+            "check_uid": check_uid,
             "sector": SECRET_SECTOR,
             "block": SECRET_BLOCK,
             "key": key.hex(),
@@ -127,7 +140,7 @@ class AccessController:
         if data is None:
             return AccessDecision(False, "No hay ninguna tarjeta asignada.")
 
-        if identity.uid != data["uid"]:
+        if data.get("check_uid", True) and identity.uid != data["uid"]:
             return AccessDecision(False, "Tarjeta no autorizada (UID distinto).")
 
         try:

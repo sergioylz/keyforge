@@ -119,3 +119,20 @@ def test_secret_is_written_to_the_expected_block(access):
     card = _FakeCard()
     access.assign(card, card.identity())
     assert len(card.blocks[SECRET_BLOCK]) == 16
+
+
+def test_without_uid_check_a_full_copy_with_another_uid_is_granted(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), check_uid=False)
+
+    clone = _FakeCard(uid="11223344", blocks=card.blocks)
+    assert access.verify(clone, clone.identity()).granted
+    assert not access.checks_uid
+
+
+def test_without_uid_check_missing_secret_is_still_denied(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), check_uid=False)
+
+    other = _FakeCard(uid="11223344")
+    assert not access.verify(other, other.identity()).granted

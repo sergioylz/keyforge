@@ -85,11 +85,74 @@ def attack(sectors: int) -> None:
                 )
 
 
+def _wait_for_card(device, exclude_uid: str | None = None, timeout: float = 60.0):
+    """Espera a que haya una tarjeta (distinta de `exclude_uid`) sobre el lector."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        identity = device.poll()
+        if identity is not None and identity.uid != exclude_uid:
+            return identity
+        time.sleep(_POLL_RETRY_SECONDS)
+    return None
+
+
 @cli.command()
-@click.option("--dump", required=True, help="Ruta al dump recuperado")
-def clone(dump: str) -> None:
-    """Clona un dump recuperado a una magic card."""
-    click.echo(f"TODO: implementar clonado desde {dump}")
+@click.option("--sectors", default=16, type=int, help="Sectores a copiar (16 en 1K)")
+@click.option("--block0", is_flag=True, help="Escribe también el bloque 0 (UID). Solo tarjetas magic.")
+@click.option("--trailers", is_flag=True, help="Escribe también claves y bits de acceso (sector trailer). Delicado.")
+def clone(sectors: int, block0: bool, trailers: bool) -> None:
+    """Clona una tarjeta MIFARE Classic en otra, con un único lector.
+
+    Pide la tarjeta ORIGEN, la vuelca (guardando el volcado en dumps/) y
+    luego pide la tarjeta DESTINO. Por defecto no toca el bloque 0 ni los
+    sector trailer (ver keyforge/clone.py).
+    """
+    import json
+    import os
+    from pathlib import Path
+
+    from keyforge.clone import dump_card, write_dump
+
+    with ACR122UDevice() as device:
+        click.echo("Acerca la tarjeta ORIGEN al lector...")
+        source = _wait_for_card(device)
+        if source is None:
+            click.echo("No se detectó ninguna tarjeta.")
+            return
+        click.echo(f"Origen: UID {source.uid}. Volcando...")
+        dump = dump_card(device, source, total_sectors=sectors)
+
+        dumps_dir = Path(os.environ.get("KEYFORGE_DUMPS_DIR", "dumps"))
+        dumps_dir.mkdir(parents=True, exist_ok=True)
+        out = dumps_dir / f"{source.uid}.json"
+        out.write_text(
+            json.dumps(
+                {
+                    "uid": source.uid,
+                    "blocks": {str(b): v.hex() for b, v in sorted(dump.raw_blocks.items())},
+                    "keys": {str(k.sector): (k.key_a or k.key_b).hex() for k in dump.sectors if k.complete},
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        click.echo(f"  {len(dump.raw_blocks)} bloques leídos, guardados en {out}")
+
+        click.echo("Retira la tarjeta origen y acerca la tarjeta DESTINO...")
+        target = _wait_for_card(device, exclude_uid=source.uid)
+        if target is None:
+            click.echo("No se detectó la tarjeta destino.")
+            return
+        device.release_card()
+        click.echo(f"Destino: UID {target.uid}. Escribiendo...")
+        report = write_dump(device, dump, include_block0=block0, write_trailers=trailers)
+
+        click.echo(f"  Bloques escritos: {len(report.written)}")
+        for block, reason in report.skipped:
+            click.echo(f"  Omitido bloque {block}: {reason}")
+        for block, reason in report.failed:
+            click.echo(f"  FALLO bloque {block}: {reason}")
+        click.echo("Clonado completado." if report.ok else "Clonado con errores.")
 
 
 @cli.command("fleet-audit")

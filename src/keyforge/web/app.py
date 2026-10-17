@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 from keyforge.access import (
     AccessController,
@@ -184,6 +184,7 @@ def create_app() -> Flask:
                     "access": {
                         "assigned": assigned_uid is not None,
                         "assigned_uid": assigned_uid,
+                        "checks_uid": access.checks_uid,
                         "last": state.last_access,
                     },
                     "last_open": {"ok": state.last_open_ok, "message": state.last_open_message},
@@ -200,7 +201,8 @@ def create_app() -> Flask:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             reader.release_card()
             try:
-                access.assign(reader, identity)
+                body = request.get_json(silent=True) or {}
+                access.assign(reader, identity, check_uid=bool(body.get("check_uid", True)))
             except AlreadyAssignedError as exc:
                 return jsonify({"ok": False, "message": str(exc)}), 409
             except AssignmentError as exc:

@@ -221,6 +221,7 @@
   .access h2 { font-family: var(--font-head); font-size: 14px; margin: 0; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
   .access .assigned-line { font-size: 14px; }
   .access .assigned-line code { font-family: var(--font-mono); }
+  .access .check { font-size: 13px; color: var(--ink-soft); display: flex; gap: 8px; align-items: center; }
   .access-verdict { font-size: 13px; padding: 10px 12px; border-radius: 10px; display: none; }
   .access-verdict.show { display: block; }
   .access-verdict.ok { background: var(--accent-soft); color: var(--accent); }
@@ -271,6 +272,7 @@
     <div class="access" id="access">
       <h2>Tarjeta autorizada</h2>
       <div class="assigned-line" id="assigned-line">Ninguna tarjeta asignada.</div>
+      <label class="check" id="uid-check-label"><input type="checkbox" id="check-uid"> Exigir también el UID (un clon con otro UID no abriría)</label>
       <button class="open-btn" id="assign-btn" disabled>Asignar esta tarjeta a la cerradura</button>
       <div class="access-verdict" id="access-verdict"></div>
       <button class="link-btn" id="unassign-btn" style="display:none;">Quitar asignación</button>
@@ -300,6 +302,8 @@
   const unassignBtn = document.getElementById('unassign-btn');
   const assignedLine = document.getElementById('assigned-line');
   const verdict = document.getElementById('access-verdict');
+  const uidLabel = document.getElementById('uid-check-label');
+  const checkUid = document.getElementById('check-uid');
   let assignMessage = null;
 
   function setPill(el, label, state) {
@@ -323,12 +327,14 @@
 
     const acc = data.access;
     if (acc.assigned) {
-      assignedLine.innerHTML = 'Tarjeta autorizada: <code>' + acc.assigned_uid + '</code>. No se pueden asignar más.';
+      assignedLine.innerHTML = 'Tarjeta autorizada: <code>' + acc.assigned_uid + '</code> (' + (acc.checks_uid ? 'UID + secreto' : 'solo secreto') + '). No se pueden asignar más.';
       assignBtn.style.display = 'none';
+      uidLabel.style.display = 'none';
       unassignBtn.style.display = '';
     } else {
       assignedLine.textContent = 'Ninguna tarjeta asignada.';
       assignBtn.style.display = '';
+      uidLabel.style.display = '';
       assignBtn.disabled = !(data.card_present && data.card);
       unassignBtn.style.display = 'none';
     }
@@ -378,7 +384,7 @@
     assignBtn.disabled = true;
     if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará como la única autorizada. ¿Continuar?')) { return; }
     try {
-      const res = await fetch('/api/assign', { method: 'POST' });
+      const res = await fetch('/api/assign', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ check_uid: checkUid.checked }) });
       const data = await res.json();
       assignMessage = { ok: data.ok, text: data.message };
     } catch (e) {
