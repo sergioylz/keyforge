@@ -40,6 +40,8 @@ tarjeta física — es el siguiente hito de hardware, no de software.
 
 from __future__ import annotations
 
+import time
+
 from keyforge.core.models import CardIdentity, CardType
 from keyforge.devices.base import NFCDevice
 
@@ -48,6 +50,9 @@ from keyforge.devices.base import NFCDevice
 # Crypto1 con la tarjeta; nosotros solo mandamos la clave candidata y
 # el bloque/tipo de clave, y leemos el código de estado (SW1 SW2).
 _SW_SUCCESS = (0x90, 0x00)
+
+# Cuánto esperar a que aparezca una tarjeta al abrir la conexión PC/SC.
+_PCSC_CARD_WAIT_SECONDS = 15.0
 
 
 def _load_key_apdu(key: bytes) -> list[int]:
@@ -201,6 +206,8 @@ class ACR122UDevice(NFCDevice):
         if self._pcsc is not None:
             return
 
+        from smartcard.CardConnection import CardConnection  # noqa: F401
+        from smartcard.Exceptions import CardConnectionException, NoCardException
         from smartcard.System import readers
 
         available = readers()
@@ -213,7 +220,20 @@ class ACR122UDevice(NFCDevice):
                 "de este módulo."
             )
         connection = available[0].createConnection()
-        connection.connect()
+        deadline = time.monotonic() + _PCSC_CARD_WAIT_SECONDS
+        while True:
+            try:
+                connection.connect()
+                break
+            except (NoCardException, CardConnectionException) as exc:
+                # Sin tarjeta en el campo (SCARD_W_REMOVED_CARD y similares):
+                # esperar un poco por si el usuario aún la está acercando.
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        "No hay ninguna tarjeta sobre el lector (o no se "
+                        f"pudo conectar con ella): {exc}"
+                    ) from exc
+                time.sleep(0.3)
         self._pcsc = connection
 
 

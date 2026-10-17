@@ -61,8 +61,9 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001 - queremos ver cualquier fallo, no solo los esperados
             print(f"  Sector {sector}: ERROR — {exc}")
             print(
-              "  ¿Está el lector en modo PC/SC (no libusb-win32)? Ver el "
-              "docstring de este script y de devices/acr122u.py."
+                "  Comprueba que hay una tarjeta sobre el lector y que éste "
+                "está en modo PC/SC (no libusb-win32); ver el docstring de "
+                "este script y de devices/acr122u.py."
             )
             return 1
 
