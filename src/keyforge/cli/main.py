@@ -4,7 +4,8 @@ Uso: python -m keyforge.cli <comando>
 
 Comandos previstos (se van cerrando conforme avanza el desarrollo):
   read         Lee una tarjeta y muestra su tipo detectado
-  attack       Lanza la recuperación de claves (diccionario + nested attack)
+  attack       Recuperación de claves sector a sector (diccionario conocido;
+               nested attack todavía pendiente, ver docs/estado.md)
   clone        Clona un dump recuperado a una magic card
   fleet-audit  Audita un lote de tarjetas buscando reutilización de claves
   gui          Arranca la interfaz web local (lectura de tarjetas + apertura manual)
@@ -12,9 +13,18 @@ Comandos previstos (se van cerrando conforme avanza el desarrollo):
 
 from __future__ import annotations
 
+import time
+
 import click
 
+from keyforge.attacks.orchestrator import attack_card
 from keyforge.devices.acr122u import ACR122UDevice
+from keyforge.fleet.audit import audit_fleet
+
+# Tiempo entre intentos de poll() mientras se espera a que se acerque
+# una tarjeta (fleet-audit). No es un parámetro de protocolo, solo evita
+# un bucle ocupado machacando el USB sin necesidad.
+_POLL_RETRY_SECONDS = 0.3
 
 
 @click.group()
@@ -38,10 +48,42 @@ def read() -> None:
 
 
 @cli.command()
-@click.option("--target", default=None, help="Puerto del lector (si no, usa KEYFORGE_READER_PORT)")
-def attack(target: str | None) -> None:
-    """Lanza el ataque de recuperación de claves sobre la tarjeta presente."""
-    click.echo("TODO: implementar orquestación del ataque")
+@click.option(
+    "--sectors",
+    default=16,
+    type=int,
+    help="Número de sectores a auditar (16 en MIFARE Classic 1K, 40 en 4K)",
+)
+def attack(sectors: int) -> None:
+    """Lanza el ataque de recuperación de claves sobre la tarjeta presente.
+
+    Hoy solo el diccionario de claves conocidas está implementado contra
+    hardware real (ver docs/estado.md); el nested attack (Crypto1) sigue
+    pendiente, así que un sector sin suerte con el diccionario queda
+    marcado como "sin clave" en vez de interrumpir la auditoría completa
+    — es el Plan B descrito en docs/plan.md, no un error.
+    """
+    with ACR122UDevice() as device:
+        click.echo("Acerca una tarjeta al lector...")
+        identity = device.poll()
+        if identity is None:
+            click.echo("No se detectó ninguna tarjeta.")
+            return
+
+        click.echo(f"Tarjeta detectada: UID {identity.uid} ({identity.card_type.value})")
+        dump = attack_card(device, identity, total_sectors=sectors)
+
+        recovered = sum(1 for s in dump.sectors if s.complete)
+        click.echo(f"Sectores con clave recuperada: {recovered}/{sectors}")
+        for sector_keys in dump.sectors:
+            if sector_keys.complete:
+                clave = sector_keys.key_a or sector_keys.key_b
+                click.echo(f"  Sector {sector_keys.sector}: {clave.hex()}")
+            else:
+                click.echo(
+                    f"  Sector {sector_keys.sector}: sin clave "
+                    "(diccionario agotado, nested attack pendiente)"
+                )
 
 
 @cli.command()
@@ -52,9 +94,42 @@ def clone(dump: str) -> None:
 
 
 @cli.command("fleet-audit")
-def fleet_audit() -> None:
-    """Audita varias tarjetas en secuencia y busca claves reutilizadas."""
-    click.echo("TODO: implementar bucle de auditoría de flota")
+@click.option("--cards", default=2, type=int, help="Número de tarjetas a auditar en esta tanda")
+@click.option(
+    "--sectors",
+    default=16,
+    type=int,
+    help="Número de sectores por tarjeta (16 en MIFARE Classic 1K, 40 en 4K)",
+)
+def fleet_audit(cards: int, sectors: int) -> None:
+    """Audita varias tarjetas en secuencia y busca claves reutilizadas.
+
+    Reutiliza `attack_card` tarjeta a tarjeta (mismo motor que el
+    comando `attack`) y al final compara las claves recuperadas con
+    `fleet.audit.audit_fleet`.
+    """
+    dumps = []
+    with ACR122UDevice() as device:
+        for i in range(cards):
+            click.echo(f"Acerca la tarjeta {i + 1}/{cards} al lector...")
+            identity = device.poll()
+            while identity is None:
+                time.sleep(_POLL_RETRY_SECONDS)
+                identity = device.poll()
+
+            click.echo(f"  UID {identity.uid} detectada, auditando...")
+            dumps.append(attack_card(device, identity, total_sectors=sectors))
+
+            if i < cards - 1:
+                click.echo("  Retira la tarjeta antes de acercar la siguiente.")
+
+    result = audit_fleet(dumps)
+    if result.has_reuse:
+        click.echo("Claves reutilizadas entre tarjetas:")
+        for key, uids in result.reused_keys.items():
+            click.echo(f"  {key.hex()}: {', '.join(uids)}")
+    else:
+        click.echo("No se ha detectado reutilización de claves entre estas tarjetas.")
 
 
 @cli.command("gui")

@@ -1,6 +1,6 @@
 # Plan de la entrega de progreso (9 días)
 
-Última actualización: 2026-10-14
+Última actualización: 2026-10-17
 
 ## Alcance de esta entrega
 
@@ -74,7 +74,7 @@ GUI se ampliará cuando el motor de ataque esté listo, no al revés.
 |---|---|---|
 | 1 | hoy | Montaje físico del circuito (relé + cerradura) con el hardware que llega hoy. Verificación manual (sin código) de que el relé abre la cerradura. Cambio de lector a ACR122U (ver `estado.md`), pedido hoy, llega mañana |
 | 2 | hoy | Integración real del lector (ACR122U, USB directo) **validada** contra hardware real (Windows + Zadig/libusb-win32). Circuito de validación física (relé + cerradura) **también montado y validado** la misma noche con `test_lock_manual.py` — ambos hitos de hardware cerrados un día antes de lo previsto |
-| 3-4 | — | Diccionario de claves conocidas probado contra hardware real; arranque del módulo de recuperación más profundo |
+| 3-4 | en curso | Orquestación real del ataque (`attacks/orchestrator.py`): conecta diccionario de claves + estrategia de IA + nested attack (cuando exista) en un único `attack_card()`, ya enganchado a los comandos `attack` y `fleet-audit` de la CLI. Falta: probar `attack_card()` contra hardware real (bloqueado por `authenticate()` de `ACR122UDevice`, todavía sin implementar) y arrancar el criptoanálisis Crypto1 real en `crypto/crypto1.py` / `attacks/nested.py` |
 | 5-6 | — | Cierre del módulo de recuperación de claves + clonado a magic card |
 | 7 | — | Auditoría de flota probada con varias tarjetas reales; validación física integrada en el flujo (no solo manual) |
 | 8 | — | Interfaz gráfica: pantalla de espera, escaneo, resultado, botón de clonado |
