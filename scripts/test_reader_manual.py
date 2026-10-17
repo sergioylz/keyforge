@@ -4,7 +4,7 @@ Uso:
     python scripts/test_reader_manual.py
 
 Qué hace:
-    1. Abre el lector por USB.
+    1. Localiza el lector por PC/SC (driver CCID normal, `pyscard`).
     2. Espera a que acerques una tarjeta (hace polling en un bucle breve).
     3. Imprime UID, ATQA, SAK y el tipo de tarjeta detectado.
 
@@ -69,8 +69,7 @@ def main() -> int:
 
         print("\n✅ Tarjeta detectada:")
         print(f"  UID:  {identity.uid}")
-        print(f"  ATQA: {identity.atqa}")
-        print(f"  SAK:  {identity.sak}")
+        print(f"  ATR:  {identity.atr}")
         print(f"  Tipo: {identity.card_type.value}")
     finally:
         device.disconnect()

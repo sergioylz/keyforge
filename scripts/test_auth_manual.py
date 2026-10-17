@@ -10,17 +10,8 @@ Qué hace:
     cada sector, usando ACR122UDevice.authenticate() vía PC/SC, e
     imprime qué clave funcionó en cada uno (o "sin suerte").
 
-IMPORTANTE — requisito de driver (ver docstring de devices/acr122u.py):
-    Este script necesita el lector en modo PC/SC/CCID normal de Windows,
-    NO en modo libusb-win32 (el que se puso con Zadig para que poll()
-    funcionara con nfcpy). Si vienes de usar test_reader_manual.py o la
-    CLI con `read`/`gui`, vuelve a poner el driver CCID en el
-    Administrador de dispositivos (o reconfigura Zadig a WinUSB/libusb
-    solo cuando quieras volver a hacer poll()).
-
-    Por eso este script NO llama a poll() ni a connect() — solo abre la
-    conexión PC/SC que usan authenticate()/read_block()/write_block(),
-    de forma independiente.
+Requiere el lector con el driver CCID normal de Windows (no el de
+Zadig/libusb-win32) y `pyscard` instalado (Python 3.12/3.13 en Windows).
 
 Esto es la evidencia que falta para poder marcar "diccionario de claves
 conocidas" como ✅ (hardware) en docs/estado.md — hoy esa fila sigue en

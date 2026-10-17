@@ -42,8 +42,7 @@ def read() -> None:
             click.echo("No se detectó ninguna tarjeta.")
             return
         click.echo(f"UID:  {identity.uid}")
-        click.echo(f"ATQA: {identity.atqa}")
-        click.echo(f"SAK:  {identity.sak}")
+        click.echo(f"ATR:  {identity.atr}")
         click.echo(f"Tipo: {identity.card_type.value}")
 
 

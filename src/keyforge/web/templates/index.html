@@ -294,8 +294,8 @@
       cardFields.style.display = 'grid';
       document.getElementById('f-uid').textContent = data.card.uid;
       document.getElementById('f-type').textContent = data.card.card_type;
-      document.getElementById('f-atqa').textContent = data.card.atqa;
-      document.getElementById('f-sak').textContent = data.card.sak;
+      document.getElementById('f-atqa').textContent = data.card.atqa ?? '—';
+      document.getElementById('f-sak').textContent = data.card.sak ?? '—';
     } else {
       ring.className = 'ring waiting';
       ring.textContent = '◌';

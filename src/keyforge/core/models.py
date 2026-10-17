@@ -29,6 +29,7 @@ class CardIdentity:
     uid: str
     atqa: str | None = None
     sak: str | None = None
+    atr: str | None = None  # ATR sintetizado por el lector PC/SC (hex)
     card_type: CardType = CardType.UNKNOWN
 
 

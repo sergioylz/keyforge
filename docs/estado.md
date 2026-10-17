@@ -27,32 +27,27 @@ elegido de `nfcpy`).
 Ver [`plan.md`](plan.md) para el calendario completo de los 9 días hasta
 esta entrega y el alcance objetivo (70-80% del planteamiento final).
 
-### Limitación de transporte detectada: poll() y authenticate() necesitan drivers distintos
+### Transporte único: todo el acceso al ACR122U va por PC/SC
 
-`authenticate()`/`read_block()`/`write_block()` están implementados
-(ver `devices/acr122u.py`) usando PC/SC (`pyscard`): el propio firmware
-del ACR122U hace la autenticación Crypto1 contra la tarjeta, nosotros
-solo mandamos la clave candidata con los pseudo-APDU estándar de ACS
-(Load Key / General Authenticate / Read-Update Binary). Esto evita
-tener que implementar Crypto1 en Python para el diccionario de claves
-conocidas.
+Inicialmente `poll()` usaba `nfcpy` por USB directo (driver libusb-win32
+de Zadig) y `authenticate()` PC/SC (driver CCID). Windows solo permite
+un driver por dispositivo, así que no podían usarse en la misma
+ejecución, lo que bloqueaba el comando `attack` y la demo completa.
 
-El problema: esto requiere el driver CCID/PC-SC normal de Windows,
-mientras que `poll()` (ver más abajo) usa `nfcpy` por USB directo, que
-necesita el driver libusb-win32 instalado con Zadig. Windows solo
-permite un driver vinculado al dispositivo a la vez, así que **hoy no
-se puede hacer poll() y authenticate() en la misma ejecución** con el
-mismo lector. Se documenta como limitación conocida, no se ha resuelto
-todavía — posibles vías futuras: (a) investigar si el ACR122U expone
-también UID/ATQA/SAK por PC/SC (evitando nfcpy del todo), o (b) aceptar
-el cambio de driver manual entre fases como parte del flujo de la demo.
+Se ha unificado todo en PC/SC (`pyscard`, driver CCID normal): `poll()`
+obtiene el UID con `FF CA 00 00 00` y deduce el tipo de tarjeta del ATR
+que sintetiza el lector (`detect_card_type_from_atr`). Se elimina la
+dependencia de `nfcpy`/`pyusb` y el paso de Zadig. Contrapartida: por
+PC/SC no se exponen ATQA ni SAK (quedan a `None`; se muestra el ATR).
 
-Mientras tanto, cada pieza se prueba por separado con su propio script
-(`scripts/test_reader_manual.py` para poll(), `scripts/test_auth_manual.py`
-para authenticate()) y con su driver correspondiente.
+El ACR122U hace él mismo la autenticación Crypto1 con los pseudo-APDU de
+ACS (Load Key / General Authenticate / Read-Update Binary), así que el
+diccionario de claves no requiere implementar Crypto1 en Python.
 
-Los pseudo-APDU de `authenticate()` quedaron validados contra una tarjeta
-física el 2026-10-17 (ver tabla de funcionalidades).
+Estado: `authenticate()` validado contra tarjeta real (2026-10-17). El
+nuevo `poll()` por PC/SC y el parser de ATR están cubiertos por tests
+unitarios pero **pendientes de validar contra hardware** (el ATR real
+puede diferir del formato esperado; en ese caso el tipo sale `unknown`).
 
 ### Limitación de hardware detectada: reconexión entre ejecuciones
 
@@ -81,7 +76,7 @@ Convenciones:
 |---|---|---|---|
 | Capa de abstracción de dispositivo (`devices/base.py`) | ✅ | Alumno | Interfaz definida; permite añadir Proxmark3 en modo raw sin tocar `attacks/` |
 | Lectura/identificación de tarjeta (ACR122U) | ✅ (poll) · ✅ (auth, caso positivo) | IA (código) · Alumno (hardware) | `poll()` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` implementados vía PC/SC (`pyscard`, ver "Limitación de transporte"). **Validado el 2026-10-17** con `scripts/test_auth_manual.py` contra una tarjeta MIFARE Classic 1K real: 16/16 sectores autenticados con la clave de fábrica. Pendiente: probar `read_block()`/`write_block()` y el caso negativo (tarjeta con claves no estándar) |
-| Diccionario de claves conocidas | ✅ (lógica + orquestación + hardware, caso positivo) · 🔶 (caso negativo) | Alumno (lógica) · IA (orquestación, APDUs PC/SC, tests) | `attacks/known_keys.py` completa. `attacks/orchestrator.py` conecta diccionario + estrategia + (futuro) nested attack en un único `attack_card()`, usado ya por los comandos `attack` y `fleet-audit` de la CLI. Validado contra hardware real el 2026-10-17 (16/16 sectores con `FFFFFFFFFFFF`). Ojo: esa tarjeta tenía claves de fábrica, así que prueba el flujo pero no cuántas claves del diccionario son útiles; falta una tarjeta con claves distintas para ver el caso de sectores sin clave. Requiere driver en modo PC/SC (limitación de transporte, arriba); `pyscard` no tiene wheel para Python 3.14 en Windows, se usa un venv con Python 3.12 |
+| Diccionario de claves conocidas | ✅ (lógica + orquestación + hardware, caso positivo) · 🔶 (caso negativo) | Alumno (lógica) · IA (orquestación, APDUs PC/SC, tests) | `attacks/known_keys.py` completa. `attacks/orchestrator.py` conecta diccionario + estrategia + (futuro) nested attack en un único `attack_card()`, usado ya por los comandos `attack` y `fleet-audit` de la CLI. Validado contra hardware real el 2026-10-17 (16/16 sectores con `FFFFFFFFFFFF`). Ojo: esa tarjeta tenía claves de fábrica, así que prueba el flujo pero no cuántas claves del diccionario son útiles; falta una tarjeta con claves distintas para ver el caso de sectores sin clave. Requiere el driver CCID normal; `pyscard` no tiene wheel para Python 3.14 en Windows, se usa un venv con Python 3.12 |
 | Nested attack (recuperación de claves) | ⬜ | — | Interfaz definida en `attacks/nested.py` y `crypto/crypto1.py` (LFSR de 48 bits + filtro no lineal), criptoanálisis Crypto1 pendiente de implementar. `attack_card()` ya lo invoca cuando hay una clave semilla disponible, así que en cuanto deje de lanzar `NotImplementedError` se activa solo, sin tocar la orquestación. Sigue siendo el riesgo principal del proyecto (ver `plan.md`) — se aborda con calma, no de madrugada |
 | Estrategia adaptativa (capa de IA) | 🔶 | IA (heurística) · Alumno (a definir estrategia real) | Punto de entrada en `core/strategy.py` con tests propios (`tests/test_strategy.py`); heurística inicial sigue recorriendo sectores en orden. Ya está integrada de verdad en `attack_card()` — decide el orden real de ataque, no es un stub decorativo |
 | Clonado a magic card | ⬜ | — | `write_block()` ya implementado (PC/SC) pero sin probar; falta además la lógica propia de clonado (volcar un dump recuperado a una magic card, incluido el bloque 0 con UID falsificado) |
