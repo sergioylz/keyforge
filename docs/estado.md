@@ -44,10 +44,11 @@ El ACR122U hace él mismo la autenticación Crypto1 con los pseudo-APDU de
 ACS (Load Key / General Authenticate / Read-Update Binary), así que el
 diccionario de claves no requiere implementar Crypto1 en Python.
 
-Estado: `authenticate()` validado contra tarjeta real (2026-10-17). El
-nuevo `poll()` por PC/SC y el parser de ATR están cubiertos por tests
-unitarios pero **pendientes de validar contra hardware** (el ATR real
-puede diferir del formato esperado; en ese caso el tipo sale `unknown`).
+Estado: validado contra tarjeta real el 2026-10-17. `poll()` por PC/SC
+devuelve UID, ATR (`3b8f8001804f0ca000000306030001000000006a`) y tipo
+`mifare_classic_1k`; `authenticate()` autentica los 16 sectores; y el
+comando `python -m keyforge.cli attack` ejecuta poll + diccionario de
+claves en una misma ejecución (16/16 sectores con `FFFFFFFFFFFF`).
 
 ### Limitación de hardware detectada: reconexión entre ejecuciones
 
@@ -75,7 +76,7 @@ Convenciones:
 | Funcionalidad | Estado | Origen | Notas |
 |---|---|---|---|
 | Capa de abstracción de dispositivo (`devices/base.py`) | ✅ | Alumno | Interfaz definida; permite añadir Proxmark3 en modo raw sin tocar `attacks/` |
-| Lectura/identificación de tarjeta (ACR122U) | ✅ (poll) · ✅ (auth, caso positivo) | IA (código) · Alumno (hardware) | `poll()` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` implementados vía PC/SC (`pyscard`, ver "Limitación de transporte"). **Validado el 2026-10-17** con `scripts/test_auth_manual.py` contra una tarjeta MIFARE Classic 1K real: 16/16 sectores autenticados con la clave de fábrica. Pendiente: probar `read_block()`/`write_block()` y el caso negativo (tarjeta con claves no estándar) |
+| Lectura/identificación de tarjeta (ACR122U) | ✅ (poll) · ✅ (auth, caso positivo) | IA (código) · Alumno (hardware) | `poll()` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` implementados vía PC/SC (`pyscard`, ver "Limitación de transporte"). **Validado el 2026-10-17** con `scripts/test_auth_manual.py` contra una tarjeta MIFARE Classic 1K real: 16/16 sectores autenticados con la clave de fábrica. `poll()` por PC/SC y `attack` de extremo a extremo también validados. Pendiente: probar `read_block()`/`write_block()` y el caso negativo (tarjeta con claves no estándar) |
 | Diccionario de claves conocidas | ✅ (lógica + orquestación + hardware, caso positivo) · 🔶 (caso negativo) | Alumno (lógica) · IA (orquestación, APDUs PC/SC, tests) | `attacks/known_keys.py` completa. `attacks/orchestrator.py` conecta diccionario + estrategia + (futuro) nested attack en un único `attack_card()`, usado ya por los comandos `attack` y `fleet-audit` de la CLI. Validado contra hardware real el 2026-10-17 (16/16 sectores con `FFFFFFFFFFFF`). Ojo: esa tarjeta tenía claves de fábrica, así que prueba el flujo pero no cuántas claves del diccionario son útiles; falta una tarjeta con claves distintas para ver el caso de sectores sin clave. Requiere el driver CCID normal; `pyscard` no tiene wheel para Python 3.14 en Windows, se usa un venv con Python 3.12 |
 | Nested attack (recuperación de claves) | ⬜ | — | Interfaz definida en `attacks/nested.py` y `crypto/crypto1.py` (LFSR de 48 bits + filtro no lineal), criptoanálisis Crypto1 pendiente de implementar. `attack_card()` ya lo invoca cuando hay una clave semilla disponible, así que en cuanto deje de lanzar `NotImplementedError` se activa solo, sin tocar la orquestación. Sigue siendo el riesgo principal del proyecto (ver `plan.md`) — se aborda con calma, no de madrugada |
 | Estrategia adaptativa (capa de IA) | 🔶 | IA (heurística) · Alumno (a definir estrategia real) | Punto de entrada en `core/strategy.py` con tests propios (`tests/test_strategy.py`); heurística inicial sigue recorriendo sectores en orden. Ya está integrada de verdad en `attack_card()` — decide el orden real de ataque, no es un stub decorativo |
