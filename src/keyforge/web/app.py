@@ -237,6 +237,32 @@ def create_app() -> Flask:
             state.last_access = None
         return jsonify({"ok": True, "message": f"Tarjeta {identity.uid} asignada."})
 
+    @app.route("/api/report", methods=["POST"])
+    def api_report():
+        """Equivalente a `read --report` de la CLI: identifica la tarjeta que
+        hay sobre el lector, genera su informe y lo guarda en reports/."""
+        from pathlib import Path
+
+        from keyforge.core.cardinfo import render_markdown
+
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            reader.release_card()
+
+        notes = []
+        assigned = access.assigned_uid
+        if assigned is not None and assigned == identity.uid:
+            notes.append("Esta tarjeta es la asignada actualmente a la cerradura de la demo.")
+        markdown = render_markdown(identity, extra_notes=notes)
+
+        out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"{identity.uid}.md"
+        out.write_text(markdown, encoding="utf-8")
+        return jsonify({"ok": True, "message": f"Informe guardado en {out}", "path": str(out), "markdown": markdown})
+
     @app.route("/api/unassign", methods=["POST"])
     def api_unassign():
         access.clear()

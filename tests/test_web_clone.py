@@ -91,3 +91,15 @@ def test_clone_then_cloned_card_is_authorized(client):
     ctl = AccessController(os.environ["KEYFORGE_ACCESS_FILE"])
     reader = _FakeReader()
     assert ctl.verify(reader, CardIdentity(uid="bbbb")).granted
+
+
+def test_report_endpoint_generates_and_saves_markdown(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path / "reports"))
+
+    _World.current = None
+    assert client.post("/api/report").status_code == 400
+
+    _World.current = "aaaa"
+    data = client.post("/api/report").get_json()
+    assert data["ok"] and "# Informe KeyForge" in data["markdown"]
+    assert (tmp_path / "reports" / "aaaa.md").exists()

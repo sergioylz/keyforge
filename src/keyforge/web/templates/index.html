@@ -273,6 +273,9 @@
       <details class="ficha" id="ficha" style="display:none; max-width:560px; text-align:left; margin-top:12px;">
         <summary>Ficha informativa y vulnerabilidades conocidas</summary>
         <div id="ficha-body"></div>
+        <button type="button" id="report-btn">Generar informe</button>
+        <p id="report-msg" style="font-size:0.85rem;"></p>
+        <pre id="report-out" style="display:none; white-space:pre-wrap; max-height:260px; overflow:auto;"></pre>
       </details>
     </div>
 
@@ -475,6 +478,21 @@
 
   refresh();
   setInterval(refresh, 1000);
+document.getElementById('report-btn').addEventListener('click', async () => {
+  const msg = document.getElementById('report-msg');
+  const out = document.getElementById('report-out');
+  msg.textContent = 'Generando informe…';
+  try {
+    const r = await fetch('/api/report', { method: 'POST' });
+    const data = await r.json();
+    msg.textContent = data.message;
+    if (data.ok) { out.textContent = data.markdown; out.style.display = 'block'; }
+    else { out.style.display = 'none'; }
+  } catch (e) {
+    msg.textContent = 'No se pudo generar el informe.';
+  }
+});
+
 // Ficha por tipo de tarjeta. Se construye con textContent, nunca con
 // innerHTML, aunque el contenido venga del catálogo propio.
 let fichaKey = null;
