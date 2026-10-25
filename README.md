@@ -1,53 +1,62 @@
 # KeyForge
 
-Herramienta de auditoría y clonado de tarjetas MIFARE Classic, con una capa de
-IA que decide la estrategia de ataque sector a sector. Desarrollada como
-proyecto de la asignatura de desarrollo de herramienta con integración de IA
-(U-TAD), con el objetivo de ir hacia un equivalente software a Proxmark3:
-reconocimiento del tipo de tag, recuperación de claves, clonado, y validación
-contra hardware de control de accesos real.
+Herramienta en Python para **auditar y clonar tarjetas MIFARE Classic** y
+generar informes defensivos de cualquier tarjeta NFC que identifique. Se
+desarrolla para la asignatura *Proyectos de Ciberseguridad – Desarrollo de
+herramientas* (U-TAD), con el objetivo de llegar a un equivalente software a
+una Proxmark3: reconocer el tipo de tarjeta, recuperar claves, volcar y
+clonar, auditar una flota y validar el resultado contra una cerradura real.
 
-> ⚠️ **Uso exclusivamente autorizado.** Este proyecto se desarrolla y prueba
-> únicamente contra hardware propio de laboratorio (tarjetas MIFARE Classic
-> compradas para pruebas, lector PN532, cerradura solenoide propia). No está
-> autorizado su uso contra sistemas de terceros sin consentimiento explícito.
+> **Uso exclusivamente autorizado.** Se desarrolla y prueba solo con hardware
+> propio de laboratorio (tarjetas compradas para pruebas, lector ACR122U y
+> una cerradura propia). No está autorizado su uso contra sistemas de terceros
+> sin consentimiento explícito.
 
-## Estado del proyecto
+## Estado
 
-En desarrollo activo — entrega de progreso de la asignatura. Ver
-[`docs/estado.md`](docs/estado.md) para el detalle de qué está completado,
-en curso o pendiente.
+Entrega intermedia. Qué está completado, en curso o pendiente: [`docs/estado.md`](docs/estado.md).
+Planificación: [`docs/plan.md`](docs/plan.md). Registro del uso de IA en el
+desarrollo: [`docs/uso-ia.md`](docs/uso-ia.md).
+
+## Qué hace hoy
+
+- Identifica el tipo de tarjeta (MIFARE Classic 1K/4K/Mini, Ultralight/NTAG, ISO 14443-4) y muestra una ficha defensiva con sus vulnerabilidades conocidas y qué hacer.
+- Recupera claves con un diccionario de claves conocidas.
+- Vuelca y clona tarjetas MIFARE Classic, incluido el UID en tarjetas magic CUID.
+- Audita una flota de tarjetas y detecta claves reutilizadas.
+- Control de acceso de demostración con cerradura (Arduino + relé), con revocación de copias.
+- Informe en Markdown con un resumen redactado por un LLM, opcional.
+- GUI web local con estilo de terminal.
+
+El ataque *nested* propio y el módulo de IA de estrategia están planificados para la fase final (ver `docs/plan.md`).
 
 ## Arquitectura
 
 ```
 src/keyforge/
-├── core/        # Lógica de orquestación, modelos de datos (Card, KeySet, Dump...)
-├── devices/     # Capa de abstracción de hardware (PN532 ahora; Proxmark3 futuro)
-├── attacks/     # Nested attack, diccionario de claves conocidas
-├── crypto/      # Primitivas MIFARE Classic (Crypto1, autenticación)
-├── fleet/       # Auditoría de flota (reutilización de claves entre tarjetas)
-└── cli/         # Interfaz de línea de comandos
+├── core/      # modelos, catálogo de fichas por tipo de tarjeta, estrategia
+├── devices/   # abstracción de hardware (ACR122U por PC/SC; cerradura por Arduino)
+├── attacks/   # diccionario de claves y orquestación del ataque
+├── crypto/    # primitivas Crypto1 (pendiente)
+├── fleet/     # auditoría de flota
+├── ai/        # resumen opcional del informe con un LLM
+├── web/       # GUI Flask
+└── cli/       # línea de comandos
 ```
 
-La capa `devices/` existe para que el resto del código (`attacks`, `fleet`)
-no dependa de qué lector hay detrás. Ahora mismo solo hay una implementación
-(PN532), pero el motor de ataque está escrito contra una interfaz, no contra
-el PN532 directamente — así se puede añadir Proxmark3 en modo raw más
-adelante sin reescribir el ataque.
+`devices/base.py` define la interfaz del lector, de modo que el motor de
+ataque no depende del lector concreto y se podrá añadir una Proxmark3.
 
-## Hardware necesario
+## Hardware
 
-- Lector NFC PN532 (vía USB/serie)
-- Tarjetas MIFARE Classic 1K/4K (objetivo de pruebas)
-- Tarjetas "magic card" (UID regrabable) como destino de clonado
-- Para la validación física: módulo relé 5V + cerradura solenoide 12V +
-  fuente de alimentación 12V (ver [`hardware/README.md`](hardware/README.md)
-  para el esquema de conexión)
-- Opcional, como referencia de comparación: Proxmark3 (no es una dependencia
-  del software, se usa de forma externa para validar resultados)
+- Lector **ACS ACR122U** (USB, driver CCID normal).
+- Tarjetas MIFARE Classic 1K de prueba y tarjetas magic CUID (bloque 0 regrabable) como destino de clonado.
+- Opcional, para la cerradura: Arduino + módulo relé 5 V + cerradura 12 V ([`hardware/README.md`](hardware/README.md)).
 
 ## Instalación
+
+Requiere Python 3.10 o superior (en Windows, 3.12 o 3.13: `pyscard` no tiene
+paquete para 3.14).
 
 ```bash
 git clone <url-de-este-repo>
@@ -55,46 +64,53 @@ cd keyforge
 python3 -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp config/.env.example .env    # y edita los valores si hace falta (puerto del lector, etc.)
+pip install -e .
+cp config/.env.example .env    # Windows: copy config\.env.example .env
 ```
 
-No se requiere ninguna API key ni credencial para ejecutar el proyecto.
+El `.env` está ignorado por git. Para ejecutar KeyForge no hace falta ninguna
+clave: la API de IA es opcional (ver más abajo).
 
 ## Uso
 
 ```bash
-# Leer una tarjeta y mostrar su tipo detectado
-python -m keyforge.cli read
-
-# Lanzar el ataque de recuperación de claves (diccionario + nested attack)
-python -m keyforge.cli attack --target <puerto-del-lector>
-
-# Clonar un dump recuperado a una magic card
-python -m keyforge.cli clone --dump <ruta-al-dump>
-
-# Auditoría de flota sobre varias tarjetas
-python -m keyforge.cli fleet-audit
+python -m keyforge.cli read                      # identifica la tarjeta y muestra su ficha
+python -m keyforge.cli read --report [--ai]      # además guarda reports/<uid>.md
+python -m keyforge.cli attack                    # recupera claves (diccionario)
+python -m keyforge.cli clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
+python -m keyforge.cli randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
+python -m keyforge.cli fleet-audit --cards 10    # claves reutilizadas entre tarjetas
+python -m keyforge.cli llm-models                # lista los modelos de tu API de IA
+python -m keyforge.cli gui                       # GUI en http://127.0.0.1:5000
 ```
 
-(Los comandos exactos se irán cerrando a medida que avance el desarrollo —
-este bloque se mantiene actualizado conforme al estado real del código.)
+Cada comando admite `--help`.
+
+### Resumen con IA (opcional)
+
+Con una clave de una API compatible con OpenAI (por ejemplo Groq), edita tu
+`.env` local:
+
+```
+KEYFORGE_LLM_API_KEY=...
+KEYFORGE_LLM_BASE_URL=https://api.groq.com/openai/v1
+KEYFORGE_LLM_MODEL=openai/gpt-oss-20b
+```
+
+Solo se envían al modelo datos del catálogo (tipo de tarjeta, vulnerabilidades,
+recomendaciones); nunca el UID, el ATR ni el contenido de la tarjeta. Sin
+clave, el informe sale igual, sin ese apartado.
 
 ## Pruebas
 
 ```bash
-pytest tests/
+python -m pytest -q
 ```
 
-## Documentación
+Los tests usan lectores y tarjetas simulados, así que no necesitan hardware.
+Los scripts de `scripts/` son pruebas manuales contra el lector real.
 
-- [`docs/plan.md`](docs/plan.md) — plan de la entrega de progreso: alcance, hitos por día, riesgos y plan B
-- [`docs/estado.md`](docs/estado.md) — estado de cada funcionalidad y quién la desarrolló (alumno / IA / software existente)
-- [`docs/uso-ia.md`](docs/uso-ia.md) — registro de uso de IA en el desarrollo
-- [`hardware/README.md`](hardware/README.md) — esquema de conexión del circuito de validación física
+## Seguridad del repositorio
 
-## Alcance y autorización
-
-Todo el desarrollo y las pruebas de este proyecto se realizan exclusivamente
-sobre hardware propiedad del autor, adquirido para este fin. No se ha
-utilizado, ni se utilizará, contra sistemas de control de acceso de
-terceros sin autorización expresa.
+No se versionan credenciales ni claves de API. `.env`, `dumps/` (claves de las
+tarjetas) y `reports/` están en `.gitignore`.
