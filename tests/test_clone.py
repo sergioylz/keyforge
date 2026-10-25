@@ -68,3 +68,36 @@ def test_trailers_are_not_rewritten_when_equivalent():
     src, dst = _Card(seed=1), _Card(seed=100)
     report = write_dump(dst, dump_card(src, src.poll()))
     assert not any(b % 4 == 3 for b in report.written)
+
+
+class _SessionBreakingCard(_Card):
+    """Tarjeta magic que, tras escribir el bloque 0, invalida la sesión
+    hasta que se reconecta (release_card), como un cambio de UID real."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.broken = False
+
+    def release_card(self):
+        self.broken = False
+
+    def authenticate(self, sector, key, key_type="A"):
+        if self.broken:
+            self._ok = False
+            return False
+        return super().authenticate(sector, key, key_type)
+
+    def write_block(self, block, data):
+        super().write_block(block, data)
+        if block == 0:
+            self.broken = True
+
+
+def test_block0_is_written_last_so_a_session_reset_does_not_break_other_sectors():
+    src = _Card(seed=1)
+    dst = _SessionBreakingCard(seed=100, block0_writable=True)
+    report = write_dump(dst, dump_card(src, src.poll()), include_block0=True)
+
+    assert report.ok, report.failed
+    assert dst.blocks[0] == src.blocks[0] and dst.blocks[63 - 1] == src.blocks[63 - 1]
+    assert report.written[-1] == 0

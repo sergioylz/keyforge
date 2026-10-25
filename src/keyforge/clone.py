@@ -84,8 +84,12 @@ def write_dump(
         used_key, _ = auth
 
         for block in range(first, trailer_block):
-            if block == 0 and not include_block0:
-                report.skipped.append((0, "bloque 0 (UID): solo en tarjetas magic, usa include_block0"))
+            if block == 0:
+                # El bloque 0 se escribe el último (ver _write_block0): al
+                # cambiar el UID, la sesión con el lector puede quedar
+                # inválida y los sectores siguientes dejarían de autenticar.
+                if not include_block0:
+                    report.skipped.append((0, "bloque 0 (UID): solo en tarjetas magic, usa include_block0"))
                 continue
             _write_verified(device, block, dump.raw_blocks[block], report)
 
@@ -101,7 +105,41 @@ def write_dump(
             key_b = source_trailer[10:16] if any(source_trailer[10:16]) else b"\xff" * 6
             _write_verified(device, trailer_block, key_a + source_trailer[6:10] + key_b, report)
 
+    if include_block0 and 0 in dump.raw_blocks:
+        _write_block0(device, dump.raw_blocks[0], report)
+
     return report
+
+
+def _write_block0(device: NFCDevice, data: bytes, report: CloneReport) -> None:
+    """Escribe el bloque 0 (UID) al final y lo verifica.
+
+    Tras escribirlo el UID de la tarjeta cambia, así que la lectura de
+    comprobación puede fallar en la sesión actual; en ese caso se
+    reconecta con la tarjeta y se vuelve a leer."""
+    if _auth_with(device, 0, KNOWN_KEYS) is None:
+        report.failed.append((0, "el destino no autentica con ninguna clave conocida"))
+        return
+    try:
+        device.write_block(0, data)
+    except Exception as exc:  # noqa: BLE001
+        report.failed.append((0, str(exc)))
+        return
+
+    def _readback() -> bytes | None:
+        try:
+            return device.read_block(0)
+        except Exception:  # noqa: BLE001
+            return None
+
+    if _readback() != data:
+        release = getattr(device, "release_card", None)
+        if callable(release):
+            release()
+        if _auth_with(device, 0, KNOWN_KEYS) is None or _readback() != data:
+            report.failed.append((0, "no se pudo verificar el bloque 0 tras escribirlo"))
+            return
+    report.written.append(0)
 
 
 def _write_verified(device: NFCDevice, block: int, data: bytes, report: CloneReport) -> None:
