@@ -125,3 +125,15 @@ def test_http_errors_show_status_and_hint_but_not_the_body(code, fragment):
     assert f"HTTP {code}" in msg and fragment in msg
     assert "clave-de-prueba" not in msg  # el mensaje del servidor llega con la clave ocultada
     assert "***" in msg
+
+
+def test_reasoning_models_get_more_tokens_and_low_effort_but_others_do_not():
+    t = _transport_returning("ok")
+    oss = LLMConfig(api_key="k", model="openai/gpt-oss-20b", base_url="https://x.invalid/v1")
+    summarize(profile_for(CardType.UNKNOWN), config=oss, transport=t)
+    payload = t.calls[0][2]
+    assert payload["reasoning_effort"] == "low" and payload["max_tokens"] >= 1000
+
+    t2 = _transport_returning("ok")
+    summarize(profile_for(CardType.UNKNOWN), config=CFG, transport=t2)
+    assert "reasoning_effort" not in t2.calls[0][2]

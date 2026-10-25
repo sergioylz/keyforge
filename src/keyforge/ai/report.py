@@ -180,6 +180,11 @@ def summarize(
         "temperature": 0.3,
         "max_tokens": 500,
     }
+    if "gpt-oss" in config.model.lower():
+        # Modelo de razonamiento: sin margen, los tokens de "pensar" pueden
+        # agotar el límite y dejar la respuesta vacía.
+        payload["max_tokens"] = 1500
+        payload["reasoning_effort"] = "low"
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {config.api_key}",
