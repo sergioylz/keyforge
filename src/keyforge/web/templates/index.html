@@ -214,18 +214,44 @@
   }
   button.link-btn:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); box-shadow: none; }
 
-  /* Ficha informativa e informe */
-  details.ficha { border: 1px solid var(--panel-border); padding: 8px 12px; }
-  details.ficha summary { cursor: pointer; color: var(--accent); }
-  details.ficha summary::marker { color: var(--accent); }
-  details.ficha h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--warn); margin: 14px 0 4px; }
-  details.ficha ul { margin: 0; padding-left: 18px; }
-  details.ficha li { margin: 4px 0; }
-  details.ficha p { margin: 8px 0; }
   pre#report-out {
     background: #000; border: 1px solid var(--panel-border); padding: 10px;
     color: var(--ink); font-family: var(--font-mono); font-size: 12px; margin: 8px 0 0;
   }
+
+
+  /* Disposición: columna principal + panel lateral de informe */
+  .wrap { max-width: 1140px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .main { min-width: 0; }
+  .side {
+    position: sticky; top: 16px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    padding: 22px 16px 16px;
+    margin-top: 0;
+    opacity: 0.55;
+    transform: translateX(10px);
+    transition: opacity 0.35s ease, transform 0.35s ease, border-color 0.35s, box-shadow 0.35s;
+  }
+  .side.open { opacity: 1; transform: none; border-color: var(--accent); box-shadow: var(--glow); }
+  .side-title {
+    position: absolute; top: -9px; left: 12px; background: var(--bg); padding: 0 8px;
+    color: var(--ink-soft); font-size: 12px; letter-spacing: 0.08em;
+  }
+  .side.open .side-title { color: var(--accent); }
+  .side-empty { color: var(--ink-soft); font-size: 13px; }
+  .side-content h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--warn); margin: 14px 0 4px; }
+  .side-content ul { margin: 0; padding-left: 18px; }
+  .side-content li { margin: 4px 0; }
+  .side-content p { margin: 8px 0; }
+  .side-content .side-name { color: var(--accent); font-size: 15px; margin: 0 0 6px; }
+  .side-msg { font-size: 12.5px; color: var(--ink-soft); }
+  @media (max-width: 1000px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .side { position: static; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
 
   footer {
     margin-top: 28px;
@@ -257,6 +283,8 @@
       <span class="pill" id="pill-lock"><span class="dot"></span><span>Cerradura</span></span>
     </div>
 
+    <div class="layout">
+    <div class="main">
     <div class="stage">
       <div class="ring waiting" id="ring">◌</div>
       <p class="stage-label" id="stage-label">Acerca una tarjeta al lector…</p>
@@ -266,14 +294,6 @@
         <div class="field"><div class="k">Tipo</div><div class="v" id="f-type">—</div></div>
         <div class="field"><div class="k">ATR</div><div class="v" id="f-atr">—</div></div>
       </div>
-
-      <details class="ficha" id="ficha" style="display:none; text-align:left; margin-top:14px;">
-        <summary>Ficha informativa y vulnerabilidades conocidas</summary>
-        <div id="ficha-body"></div>
-        <button type="button" id="report-btn">Generar informe</button>
-        <p id="report-msg" style="font-size:0.85rem;"></p>
-        <pre id="report-out" style="display:none; white-space:pre-wrap; max-height:260px; overflow:auto;"></pre>
-      </details>
     </div>
 
     <div class="access" id="access">
@@ -302,6 +322,19 @@
       <button class="open-btn" id="open-btn" disabled>Abrir cerradura (prueba manual, sin tarjeta)</button>
       <div class="open-result" id="open-result"></div>
     </div>
+    </div><!-- /main -->
+
+    <aside class="side" id="ficha" aria-live="polite">
+      <div class="side-title">[ informe ]</div>
+      <div class="side-empty" id="ficha-empty">Esperando tarjeta…<br>El informe aparecerá aquí al detectarla.</div>
+      <div class="side-content" id="ficha-content" hidden>
+        <div id="ficha-body"></div>
+        <button type="button" id="report-btn">Guardar informe</button>
+        <p id="report-msg" class="side-msg"></p>
+        <pre id="report-out" style="display:none;"></pre>
+      </div>
+    </aside>
+    </div><!-- /layout -->
 
     <footer>
       Esta pantalla hace polling cada segundo al propio backend de KeyForge, que mantiene
@@ -420,7 +453,7 @@
       document.getElementById('f-atr').textContent = data.card.atr ?? '—';
       renderFicha(data.card.ficha);
     } else {
-      document.getElementById('ficha').style.display = 'none';
+      renderFicha(null);
       ring.className = 'ring waiting';
       ring.textContent = '◌';
       stageLabel.className = 'stage-label';
@@ -506,23 +539,35 @@ document.getElementById('report-btn').addEventListener('click', async () => {
   }
 });
 
-// Ficha por tipo de tarjeta. Se construye con textContent, nunca con
-// innerHTML, aunque el contenido venga del catálogo propio.
+// Ficha por tipo de tarjeta, en el panel lateral. Se construye con
+// textContent, nunca con innerHTML, aunque el contenido venga del catálogo propio.
 let fichaKey = null;
 function renderFicha(f) {
-  const box = document.getElementById('ficha');
-  if (!f) { box.style.display = 'none'; return; }
-  box.style.display = 'block';
+  const side = document.getElementById('ficha');
+  const empty = document.getElementById('ficha-empty');
+  const content = document.getElementById('ficha-content');
+  if (!f) {
+    side.classList.remove('open');
+    empty.hidden = false;
+    content.hidden = true;
+    return;
+  }
+  side.classList.add('open');
+  empty.hidden = true;
+  content.hidden = false;
   if (fichaKey === f.name) return;  // no reconstruir en cada sondeo
   fichaKey = f.name;
+  document.getElementById('report-out').style.display = 'none';
+  document.getElementById('report-msg').textContent = '';
   const body = document.getElementById('ficha-body');
   body.replaceChildren();
-  const add = (tag, text) => { const e = document.createElement(tag); e.textContent = text; body.appendChild(e); };
+  const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; body.appendChild(e); };
   const list = (items) => {
     const ul = document.createElement('ul');
     items.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
     body.appendChild(ul);
   };
+  add('p', f.name, 'side-name');
   add('p', f.summary);
   add('p', 'Seguridad: ' + f.security_level);
   if (f.vulnerabilities.length) {
