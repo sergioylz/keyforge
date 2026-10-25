@@ -28,7 +28,7 @@ from keyforge.access import (
     AlreadyAssignedError,
     AssignmentError,
 )
-from keyforge.clone import dump_card, save_dump, write_dump
+from keyforge.clone import dump_card, randomize_card, save_dump, write_dump
 from keyforge.core.models import CardDump
 from keyforge.devices.acr122u import ACR122UDevice
 from keyforge.devices.lock import PhysicalLock
@@ -262,6 +262,26 @@ def create_app() -> Flask:
         out = out_dir / f"{identity.uid}.md"
         out.write_text(markdown, encoding="utf-8")
         return jsonify({"ok": True, "message": f"Informe guardado en {out}", "path": str(out), "markdown": markdown})
+
+    @app.route("/api/randomize", methods=["POST"])
+    def api_randomize():
+        """Reinicia la tarjeta presente con datos aleatorios (borra su contenido).
+        Con new_uid también cambia el UID (solo magic)."""
+        body = request.get_json(silent=True) or {}
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            if not identity.card_type.is_mifare_classic_family:
+                return jsonify({"ok": False, "message": "Solo se admiten tarjetas MIFARE Classic."}), 400
+            reader.release_card()
+            report = randomize_card(reader, new_uid=bool(body.get("new_uid")))
+        with state.lock:
+            state.last_access = None
+        if report.ok:
+            return jsonify({"ok": True, "message": f"Tarjeta reiniciada ({len(report.written)} bloques reescritos)."})
+        detail = "; ".join(f"bloque {b}: {r}" for b, r in report.failed[:3])
+        return jsonify({"ok": False, "message": f"Reinicio con errores. {detail}"}), 500
 
     @app.route("/api/revoke", methods=["POST"])
     def api_revoke():

@@ -17,6 +17,7 @@ un sector entero, así que es lo más delicado):
 from __future__ import annotations
 
 import json
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -140,6 +141,57 @@ def _write_block0(device: NFCDevice, data: bytes, report: CloneReport) -> None:
             report.failed.append((0, "no se pudo verificar el bloque 0 tras escribirlo"))
             return
     report.written.append(0)
+
+
+def random_uid4() -> bytes:
+    """UID de 4 bytes válido: primer byte distinto de 0x88 (etiqueta de
+    cascada), 0x08 (UID aleatorio) y de 0x00/0xFF."""
+    while True:
+        uid = secrets.token_bytes(4)
+        if uid[0] not in (0x00, 0x08, 0x88, 0xFF):
+            return uid
+
+
+def randomize_card(
+    device: NFCDevice, *, new_uid: bool = False, total_sectors: int = 16
+) -> CloneReport:
+    """Deja una tarjeta de pruebas en un estado nuevo: bloques de datos con
+    bytes aleatorios y, opcionalmente, un UID nuevo (solo tarjetas magic).
+
+    No toca los sector trailer (claves y bits de acceso): un error ahí
+    puede inutilizar un sector, y para invalidar una copia basta con
+    cambiar su contenido. El bloque 0 se escribe el último, como en
+    `write_dump`. Hay que usarlo solo con tarjetas propias de prueba:
+    borra su contenido."""
+    report = CloneReport()
+    for sector in range(total_sectors):
+        first = sector * BLOCKS_PER_SECTOR
+        trailer_block = first + BLOCKS_PER_SECTOR - 1
+        if _auth_with(device, sector, KNOWN_KEYS) is None:
+            for block in range(first, trailer_block + 1):
+                report.failed.append((block, "la tarjeta no autentica con ninguna clave conocida"))
+            continue
+        for block in range(first, trailer_block):
+            if block == 0:
+                continue
+            _write_verified(device, block, secrets.token_bytes(16), report)
+        report.skipped.append((trailer_block, "trailer intacto"))
+
+    if new_uid:
+        if _auth_with(device, 0, KNOWN_KEYS) is None:
+            report.failed.append((0, "la tarjeta no autentica con ninguna clave conocida"))
+        else:
+            try:
+                current = device.read_block(0)
+            except Exception as exc:  # noqa: BLE001
+                report.failed.append((0, str(exc)))
+            else:
+                uid = random_uid4()
+                bcc = bytes([uid[0] ^ uid[1] ^ uid[2] ^ uid[3]])
+                _write_block0(device, uid + bcc + current[5:], report)
+    else:
+        report.skipped.append((0, "bloque 0 (UID) sin cambios"))
+    return report
 
 
 def _write_verified(device: NFCDevice, block: int, data: bytes, report: CloneReport) -> None:

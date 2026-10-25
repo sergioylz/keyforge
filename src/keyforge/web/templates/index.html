@@ -313,6 +313,8 @@
       <div class="clone-actions">
         <button class="open-btn" id="clone-read-btn" disabled>Leer origen</button>
         <button class="open-btn" id="clone-write-btn" style="display:none;" disabled>Escribir en esta tarjeta</button>
+        <button class="link-btn" id="randomize-btn" disabled>Reiniciar tarjeta de pruebas (datos aleatorios)</button>
+        <button class="link-btn" id="randomize-uid-btn" disabled>Reiniciar + UID nuevo (solo magic)</button>
         <button class="link-btn" id="clone-cancel-btn" style="display:none;">Cancelar</button>
       </div>
       <div class="access-verdict" id="clone-verdict"></div>
@@ -452,8 +454,10 @@
       document.getElementById('f-type').textContent = data.card.card_type_label || data.card.card_type;
       document.getElementById('f-atr').textContent = data.card.atr ?? '—';
       renderFicha(data.card.ficha);
+      randomizeSetEnabled(true);
     } else {
       renderFicha(null);
+      randomizeSetEnabled(false);
       ring.className = 'ring waiting';
       ring.textContent = '◌';
       stageLabel.className = 'stage-label';
@@ -506,6 +510,18 @@
     await fetch('/api/unassign', { method: 'POST' });
     assignMessage = null;
     refresh();
+  });
+
+  const randomizeBtn = document.getElementById('randomize-btn');
+  const randomizeUidBtn = document.getElementById('randomize-uid-btn');
+  function randomizeSetEnabled(on) { randomizeBtn.disabled = !on; randomizeUidBtn.disabled = !on; }
+  randomizeBtn.addEventListener('click', async () => {
+    if (!confirm('Se borrará el contenido de la tarjeta que hay sobre el lector (no las claves). ¿Continuar?')) { return; }
+    await cloneCall('/api/randomize', { new_uid: false });
+  });
+  randomizeUidBtn.addEventListener('click', async () => {
+    if (!confirm('Se borrará el contenido y se cambiará el UID de la tarjeta que hay sobre el lector (solo funciona en tarjetas magic). ¿Continuar?')) { return; }
+    await cloneCall('/api/randomize', { new_uid: true });
   });
 
   async function cloneCall(url, body) {

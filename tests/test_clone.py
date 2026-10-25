@@ -101,3 +101,40 @@ def test_block0_is_written_last_so_a_session_reset_does_not_break_other_sectors(
     assert report.ok, report.failed
     assert dst.blocks[0] == src.blocks[0] and dst.blocks[63 - 1] == src.blocks[63 - 1]
     assert report.written[-1] == 0
+
+
+def test_randomize_changes_data_blocks_but_not_trailers_or_block0_by_default():
+    card = _Card(seed=1)
+    before = dict(card.blocks)
+    from keyforge.clone import randomize_card
+
+    report = randomize_card(card)
+
+    assert report.ok
+    assert card.blocks[0] == before[0]
+    assert all(card.blocks[b] == before[b] for b in range(3, 64, 4))
+    assert all(card.blocks[b] != before[b] for b in range(1, 63) if b % 4 != 3)
+
+
+def test_randomize_with_new_uid_writes_valid_uid_and_bcc_on_magic_card():
+    card = _Card(seed=1, block0_writable=True)
+    old = card.blocks[0]
+    from keyforge.clone import randomize_card
+
+    report = randomize_card(card, new_uid=True)
+
+    assert report.ok
+    b0 = card.blocks[0]
+    assert b0[:4] != old[:4] and b0[4] == b0[0] ^ b0[1] ^ b0[2] ^ b0[3]
+    assert b0[5:] == old[5:]
+    assert b0[0] not in (0x00, 0x08, 0x88, 0xFF)
+
+
+def test_randomize_uid_on_normal_card_reports_failure_and_leaves_block0():
+    card = _Card(seed=1)
+    old = card.blocks[0]
+    from keyforge.clone import randomize_card
+
+    report = randomize_card(card, new_uid=True)
+
+    assert not report.ok and card.blocks[0] == old

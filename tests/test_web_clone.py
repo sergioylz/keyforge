@@ -14,7 +14,7 @@ if "serial" not in sys.modules:
         sys.modules["serial"] = stub
 
 from keyforge.attacks.known_keys import KNOWN_KEYS
-from keyforge.core.models import CardIdentity
+from keyforge.core.models import CardIdentity, CardType
 from keyforge.web import app as appmod
 
 
@@ -30,7 +30,11 @@ class _FakeReader(appmod.ACR122UDevice):
     def release_card(self): ...
 
     def poll(self):
-        return CardIdentity(uid=_World.current) if _World.current else None
+        return (
+            CardIdentity(uid=_World.current, card_type=CardType.MIFARE_CLASSIC_1K)
+            if _World.current
+            else None
+        )
 
     def authenticate(self, sector, key, key_type="A"):
         return _World.current is not None and key == KNOWN_KEYS[0]
@@ -116,3 +120,15 @@ def test_revoke_endpoint_invalidates_copy_made_before(client):
 
     _World.current = "bbbb"
     assert client.post("/api/revoke").status_code == 400  # la copia vieja ya no es válida
+
+
+def test_randomize_endpoint_rewrites_the_card(client):
+    _World.current = None
+    assert client.post("/api/randomize", json={}).status_code == 400
+
+    _World.current = "aaaa"
+    before = dict(_World.cards["aaaa"])
+    data = client.post("/api/randomize", json={"new_uid": False}).get_json()
+    assert data["ok"]
+    assert _World.cards["aaaa"][5] != before[5]
+    assert _World.cards["aaaa"][7] == before[7]  # trailer intacto

@@ -158,6 +158,38 @@ def clone(sectors: int, block0: bool, trailers: bool) -> None:
         click.echo("Clonado completado." if report.ok else "Clonado con errores.")
 
 
+@cli.command()
+@click.option("--uid", "new_uid", is_flag=True, help="Cambia también el UID (solo tarjetas magic).")
+@click.option("--sectors", default=16, type=int, help="Sectores a reescribir (16 en 1K)")
+@click.option("--yes", is_flag=True, help="No pedir confirmación.")
+def randomize(new_uid: bool, sectors: int, yes: bool) -> None:
+    """Reescribe con datos aleatorios una tarjeta de PRUEBAS (borra su contenido).
+
+    No toca las claves ni los bits de acceso de los sectores. Útil para dejar
+    limpia una copia hecha con `clone`."""
+    from keyforge.clone import randomize_card
+
+    with ACR122UDevice() as device:
+        click.echo("Acerca la tarjeta de pruebas al lector...")
+        identity = _wait_for_card(device)
+        if identity is None:
+            click.echo("No se detectó ninguna tarjeta.")
+            return
+        if not identity.card_type.is_mifare_classic_family:
+            click.echo("Esta tarjeta no es MIFARE Classic: no se modifica.")
+            return
+        if not yes and not click.confirm(
+            f"Se borrará el contenido de la tarjeta {identity.uid}. ¿Continuar?"
+        ):
+            return
+        device.release_card()
+        report = randomize_card(device, new_uid=new_uid, total_sectors=sectors)
+        click.echo(f"  Bloques reescritos: {len(report.written)}")
+        for block, reason in report.failed:
+            click.echo(f"  FALLO bloque {block}: {reason}")
+        click.echo("Tarjeta reiniciada." if report.ok else "Reinicio con errores.")
+
+
 @cli.command("fleet-audit")
 @click.option("--cards", default=2, type=int, help="Número de tarjetas a auditar en esta tanda")
 @click.option(
