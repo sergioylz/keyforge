@@ -137,3 +137,37 @@ def test_reasoning_models_get_more_tokens_and_low_effort_but_others_do_not():
     t2 = _transport_returning("ok")
     summarize(profile_for(CardType.UNKNOWN), config=CFG, transport=t2)
     assert "reasoning_effort" not in t2.calls[0][2]
+
+
+@pytest.mark.parametrize("code,fragment", [(401, "clave"), (404, "BASE_URL"), (403, "permiso"), (500, "servidor")])
+def test_http_errors_show_status_and_hint_but_not_the_body(code, fragment):
+    import io
+    import urllib.error
+
+    from keyforge.ai.report import list_models
+
+    def transport(url, headers, timeout):
+        raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b"Incorrect API key: clave-de-prueba"))
+
+    with pytest.raises(LLMError) as e:
+        list_models(CFG, transport=transport)
+    msg = str(e.value)
+    assert f"HTTP {code}" in msg and fragment in msg
+    assert "clave-de-prueba" not in msg
+
+
+@pytest.mark.parametrize("code,fragment", [(401, "clave"), (404, "BASE_URL"), (403, "permiso"), (500, "servidor")])
+def test_http_errors_show_status_and_hint_but_not_the_body(code, fragment):
+    import io
+    import urllib.error
+
+    from keyforge.ai.report import list_models
+
+    def transport(url, headers, timeout):
+        raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b"Incorrect API key: clave-de-prueba"))
+
+    with pytest.raises(LLMError) as e:
+        list_models(CFG, transport=transport)
+    msg = str(e.value)
+    assert f"HTTP {code}" in msg and fragment in msg
+    assert "clave-de-prueba" not in msg

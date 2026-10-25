@@ -214,10 +214,6 @@
   }
   button.link-btn:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); box-shadow: none; }
 
-  pre#report-out {
-    background: #000; border: 1px solid var(--panel-border); padding: 10px;
-    color: var(--ink); font-family: var(--font-mono); font-size: 12px; margin: 8px 0 0;
-  }
 
 
   /* Disposición: columna principal + panel lateral de informe */
@@ -252,6 +248,18 @@
     .side { position: static; transform: none; }
   }
   @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+
+  /* Informe renderizado desde Markdown */
+  .md { background: #000; border: 1px solid var(--panel-border); padding: 12px 14px; margin-top: 8px;
+        font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+  .md h1 { font-size: 15px; color: var(--accent); margin: 0 0 8px; }
+  .md h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--warn); margin: 14px 0 4px; }
+  .md p { margin: 6px 0; }
+  .md ul { margin: 4px 0; padding-left: 18px; }
+  .md li { margin: 3px 0; }
+  .md strong { color: var(--accent); font-weight: 700; }
+  .md em { color: var(--ink-soft); }
+  .md code { color: var(--accent); }
 
   footer {
     margin-top: 28px;
@@ -333,7 +341,7 @@
         <div id="ficha-body"></div>
         <button type="button" id="report-btn">Guardar informe</button>
         <p id="report-msg" class="side-msg"></p>
-        <pre id="report-out" style="display:none;"></pre>
+        <div id="report-out" class="md" style="display:none;"></div>
       </div>
     </aside>
     </div><!-- /layout -->
@@ -551,12 +559,45 @@ document.getElementById('report-btn').addEventListener('click', async () => {
     const r = await fetch('/api/report', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ ai: aiEnabled }) });
     const data = await r.json();
     msg.textContent = data.message;
-    if (data.ok) { out.textContent = data.markdown; out.style.display = 'block'; }
+    if (data.ok) { renderMd(out, data.markdown); out.style.display = 'block'; }
     else { out.style.display = 'none'; }
   } catch (e) {
     msg.textContent = 'No se pudo generar el informe.';
   }
 });
+
+
+// Render mínimo de Markdown (títulos, listas, negrita, cursiva, código).
+// Solo usa textContent y createElement: nunca innerHTML.
+function mdInline(parent, text) {
+  const re = /(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`)/g;
+  text.split(re).forEach(part => {
+    if (!part) return;
+    let el = null;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) { el = document.createElement('strong'); el.textContent = part.slice(2, -2); }
+    else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) { el = document.createElement('code'); el.textContent = part.slice(1, -1); }
+    else if (part.startsWith('_') && part.endsWith('_') && part.length > 2) { el = document.createElement('em'); el.textContent = part.slice(1, -1); }
+    parent.appendChild(el || document.createTextNode(part));
+  });
+}
+function renderMd(container, md) {
+  container.replaceChildren();
+  let ul = null;
+  md.split('\n').forEach(line => {
+    if (line.startsWith('- ')) {
+      if (!ul) { ul = document.createElement('ul'); container.appendChild(ul); }
+      const li = document.createElement('li'); mdInline(li, line.slice(2)); ul.appendChild(li);
+      return;
+    }
+    ul = null;
+    if (!line.trim()) return;
+    let el;
+    if (line.startsWith('## ')) { el = document.createElement('h2'); mdInline(el, line.slice(3)); }
+    else if (line.startsWith('# ')) { el = document.createElement('h1'); mdInline(el, line.slice(2)); }
+    else { el = document.createElement('p'); mdInline(el, line.replace(/ +$/, '')); }
+    container.appendChild(el);
+  });
+}
 
 // Ficha por tipo de tarjeta, en el panel lateral. Se construye con
 // textContent, nunca con innerHTML, aunque el contenido venga del catálogo propio.

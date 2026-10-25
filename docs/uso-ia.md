@@ -46,3 +46,5 @@ añadirse a la tabla anterior con fecha, qué se pidió, qué grado de
 automatización tuvo, y qué validación/corrección hizo el alumno sobre lo
 generado — especialmente los errores detectados en código generado por
 IA y cómo se corrigieron, que pide explícitamente el enunciado.
+| 2026-10-25 | Informe en la GUI: ajuste de líneas largas y render Markdown seguro (textContent, sin innerHTML) | Claude Code | Dejé una definición duplicada de `_describe_http_error` (rompía 4 tests); la detecté con pytest y la eliminé. Revisado visualmente en escritorio y móvil. |
+
