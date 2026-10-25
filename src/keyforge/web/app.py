@@ -66,6 +66,10 @@ class AppState:
 
     # Auditoría de flota: un volcado de claves por tarjeta auditada
     fleet_dumps: list[CardDump] = field(default_factory=list)
+    fleet_active: bool = False
+    fleet_busy: bool = False
+    fleet_rearm: bool = False  # la tarjeta que ya está puesta debe contar al empezar
+    fleet_last: dict | None = None  # {"ok", "message"} del último evento
 
 
 def _ficha_dict(identity) -> dict:
@@ -85,10 +89,13 @@ def _ai_enabled() -> bool:
 FACTORY_KEY = b"\xff" * 6
 
 
-def _fleet_dict(dumps: list[CardDump]) -> dict:
+def _fleet_dict(dumps: list[CardDump], active: bool = False, busy: bool = False, last: dict | None = None) -> dict:
     """Resumen de la flota para la GUI: tarjetas auditadas y claves repetidas."""
     result = audit_fleet(list(dumps))
     return {
+        "active": active,
+        "busy": busy,
+        "last": last,
         "cards": [
             {
                 "uid": d.identity.uid,
@@ -148,15 +155,46 @@ def create_app() -> Flask:
             else "Se envió el comando pero el Arduino no confirmó el pulso."
         )
 
+    def audit_present_card(identity) -> None:
+        """Modo auditoría de flota: audita cada tarjeta nueva que llega sin
+        pedir nada al usuario. Se llama con `device_lock` ya tomado."""
+        def note(ok: bool, message: str) -> None:
+            with state.lock:
+                state.fleet_last = {"ok": ok, "message": message}
+
+        if not identity.card_type.is_mifare_classic_family:
+            note(False, f"{identity.uid}: no es MIFARE Classic, se ignora.")
+            return
+        with state.lock:
+            if any(d.identity.uid == identity.uid for d in state.fleet_dumps):
+                state.fleet_last = {"ok": False, "message": f"{identity.uid} ya estaba en la flota."}
+                return
+            state.fleet_busy = True
+        try:
+            dump = attack_card(reader, identity, total_sectors=16)
+        except Exception as exc:  # noqa: BLE001
+            with state.lock:
+                state.fleet_busy = False
+            note(False, f"Error auditando {identity.uid}: {exc}")
+            return
+        with state.lock:
+            state.fleet_dumps.append(dump)
+            state.fleet_busy = False
+        recovered = sum(1 for sk in dump.sectors if sk.complete)
+        note(True, f"{identity.uid} añadida ({recovered}/{len(dump.sectors)} sectores con clave). Retírala y acerca la siguiente.")
+
     def handle_new_card(identity) -> None:
         """Se ejecuta una vez cada vez que una tarjeta entra en el campo."""
         reader.release_card()
         with state.lock:
             cloning = state.clone_dump is not None
         with state.lock:
-            auditing = bool(state.fleet_dumps)
-        if cloning or auditing or not access.is_assigned:
-            return  # durante un clonado o una auditoría no se abre la cerradura
+            auditing = state.fleet_active
+        if auditing:
+            audit_present_card(identity)
+            return
+        if cloning or not access.is_assigned:
+            return  # durante un clonado no se abre la cerradura
         decision = access.verify(reader, identity)
         opened = False
         message = decision.reason
@@ -175,6 +213,10 @@ def create_app() -> Flask:
         armed = True
         absent = 0
         while True:
+            with state.lock:
+                if state.fleet_rearm:
+                    armed = True
+                    state.fleet_rearm = False
             try:
                 with device_lock:
                     identity = reader.poll()
@@ -249,7 +291,7 @@ def create_app() -> Flask:
                         "blocks": len(state.clone_dump.raw_blocks) if state.clone_dump else 0,
                         "result": state.clone_result,
                     },
-                    "fleet": _fleet_dict(state.fleet_dumps),
+                    "fleet": _fleet_dict(state.fleet_dumps, state.fleet_active, state.fleet_busy, state.fleet_last),
                     "last_open": {"ok": state.last_open_ok, "message": state.last_open_message},
                 }
             )
@@ -415,37 +457,31 @@ def create_app() -> Flask:
             state.clone_dump = None
         return jsonify({"ok": True})
 
-    @app.route("/api/fleet/add", methods=["POST"])
-    def api_fleet_add():
-        """Audita la tarjeta que hay sobre el lector y la añade a la flota."""
-        with device_lock:
-            identity = reader.poll()
-            if identity is None:
-                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
-            if not identity.card_type.is_mifare_classic_family:
-                return jsonify({"ok": False, "message": "Solo se audita la familia MIFARE Classic."}), 400
-            with state.lock:
-                already = any(d.identity.uid == identity.uid for d in state.fleet_dumps)
-            if already:
-                return jsonify({"ok": False, "message": f"La tarjeta {identity.uid} ya está en la flota; acerca otra."}), 409
-            reader.release_card()
-            try:
-                dump = attack_card(reader, identity, total_sectors=16)
-            except Exception as exc:  # noqa: BLE001
-                return jsonify({"ok": False, "message": f"Error auditando la tarjeta: {exc}"}), 500
+    @app.route("/api/fleet/start", methods=["POST"])
+    def api_fleet_start():
+        """Empieza una auditoría: cada tarjeta nueva que se acerque se audita sola."""
         with state.lock:
-            state.fleet_dumps.append(dump)
-            total = len(state.fleet_dumps)
-        recovered = sum(1 for sk in dump.sectors if sk.complete)
-        return jsonify({
-            "ok": True,
-            "message": f"Tarjeta {identity.uid} añadida ({recovered}/{len(dump.sectors)} sectores con clave). Flota: {total}.",
-        })
+            state.fleet_dumps = []
+            state.fleet_active = True
+            state.fleet_rearm = True
+            state.fleet_last = {"ok": True, "message": "Auditoría en marcha: ve acercando las tarjetas."}
+        return jsonify({"ok": True, "message": "Auditoría de flota iniciada."})
+
+    @app.route("/api/fleet/stop", methods=["POST"])
+    def api_fleet_stop():
+        # Se espera a que termine la tarjeta en curso (el lock del lector).
+        with device_lock:
+            with state.lock:
+                state.fleet_active = False
+                state.fleet_last = None
+                total = len(state.fleet_dumps)
+        return jsonify({"ok": True, "message": f"Auditoría detenida con {total} tarjetas."})
 
     @app.route("/api/fleet/reset", methods=["POST"])
     def api_fleet_reset():
         with state.lock:
             state.fleet_dumps = []
+            state.fleet_last = None
         return jsonify({"ok": True, "message": "Flota vaciada."})
 
     @app.route("/api/open", methods=["POST"])

@@ -332,10 +332,11 @@
 
     <div class="access" id="fleet-panel">
       <h2>Auditoría de flota</h2>
-      <div class="clone-line" id="fleet-line">Acerca una tarjeta y pulsa «Añadir a la flota». Con dos o más se detectan las claves repetidas.</div>
+      <div class="clone-line" id="fleet-line">Pulsa «Empezar auditoría» y ve acercando y retirando tarjetas; se añaden solas. Al detener verás el resumen.</div>
       <div class="clone-actions">
-        <button class="open-btn" id="fleet-add-btn" disabled>Añadir a la flota</button>
-        <button class="link-btn" id="fleet-reset-btn" style="display:none;">Vaciar flota</button>
+        <button class="open-btn" id="fleet-start-btn">Empezar auditoría</button>
+        <button class="open-btn" id="fleet-stop-btn" style="display:none;">Detener y ver resumen</button>
+        <button class="link-btn" id="fleet-reset-btn" style="display:none;">Vaciar</button>
       </div>
       <ul class="fleet-list" id="fleet-list"></ul>
       <div class="access-verdict" id="fleet-verdict"></div>
@@ -468,7 +469,7 @@
       cloneVerdict.className = 'access-verdict';
     }
 
-    renderFleet(data.fleet, data.card_present && !!data.card);
+    renderFleet(data.fleet);
 
     if (data.card_present && data.card) {
       ring.className = 'ring present';
@@ -566,54 +567,48 @@
 
   // --- Auditoría de flota (solo textContent, nunca innerHTML) ---
   const fleetLine = document.getElementById('fleet-line');
-  const fleetAddBtn = document.getElementById('fleet-add-btn');
+  const fleetStartBtn = document.getElementById('fleet-start-btn');
+  const fleetStopBtn = document.getElementById('fleet-stop-btn');
   const fleetResetBtn = document.getElementById('fleet-reset-btn');
   const fleetList = document.getElementById('fleet-list');
   const fleetVerdict = document.getElementById('fleet-verdict');
-  let fleetMessage = null;
-  function renderFleet(fleet, hasCard) {
-    const cards = (fleet && fleet.cards) || [];
-    const reused = (fleet && fleet.reused) || [];
-    fleetAddBtn.disabled = !hasCard;
-    fleetResetBtn.style.display = cards.length ? '' : 'none';
+  function renderFleet(fleet) {
+    const f = fleet || { cards: [], reused: [], active: false };
+    fleetStartBtn.style.display = f.active ? 'none' : '';
+    fleetStopBtn.style.display = f.active ? '' : 'none';
+    fleetResetBtn.style.display = (!f.active && f.cards.length) ? '' : 'none';
     fleetList.textContent = '';
-    cards.forEach(c => {
+    f.cards.forEach(c => {
       const li = document.createElement('li');
       li.textContent = '> ' + c.uid + ' — ' + c.recovered + '/' + c.sectors + ' sectores con clave';
       fleetList.appendChild(li);
     });
-    let text = null, cls = null;
-    if (fleetMessage) { text = fleetMessage.text; cls = fleetMessage.ok ? 'ok' : 'bad'; }
-    if (cards.length >= 2) {
-      if (reused.length) {
-        text = 'Claves reutilizadas entre tarjetas: ' + reused.map(r =>
-          r.key + (r.factory ? ' (clave de fábrica)' : '') + ' en ' + r.uids.length + ' tarjetas').join('; ') + '.';
+    let text = null, cls = 'ok';
+    if (f.active) {
+      text = f.busy ? 'Auditando… no retires la tarjeta.' : (f.last ? f.last.message : 'Auditoría en marcha.');
+      text += '  [' + f.cards.length + ' en la flota]';
+      cls = (f.last && !f.last.ok && !f.busy) ? 'bad' : 'ok';
+    } else if (f.cards.length >= 2) {
+      if (f.reused.length) {
+        text = 'Resumen: claves reutilizadas entre tarjetas: ' + f.reused.map(r =>
+          r.key + (r.factory ? ' (clave de fábrica)' : '') + ' en ' + r.uids.length + ' de ' + f.cards.length).join('; ') + '.';
         cls = 'bad';
       } else {
-        text = 'Sin reutilización de claves entre las ' + cards.length + ' tarjetas.';
-        cls = 'ok';
+        text = 'Resumen: sin reutilización de claves entre las ' + f.cards.length + ' tarjetas.';
       }
+    } else if (f.cards.length === 1) {
+      text = 'Resumen: solo se auditó una tarjeta; hacen falta al menos dos para comparar.';
     }
     if (text) { fleetVerdict.textContent = text; fleetVerdict.className = 'access-verdict show ' + cls; }
     else { fleetVerdict.className = 'access-verdict'; }
   }
-  fleetAddBtn.addEventListener('click', async () => {
-    fleetAddBtn.disabled = true;
-    fleetMessage = { ok: true, text: 'Auditando… no retires la tarjeta.' };
-    try {
-      const res = await fetch('/api/fleet/add', { method: 'POST' });
-      const data = await res.json();
-      fleetMessage = { ok: data.ok, text: data.message };
-    } catch (e) {
-      fleetMessage = { ok: false, text: 'No se pudo contactar con el backend.' };
-    }
+  async function fleetCall(url) {
+    try { await fetch(url, { method: 'POST' }); } catch (e) { /* el siguiente refresco lo mostrará */ }
     refresh();
-  });
-  fleetResetBtn.addEventListener('click', async () => {
-    await fetch('/api/fleet/reset', { method: 'POST' });
-    fleetMessage = null;
-    refresh();
-  });
+  }
+  fleetStartBtn.addEventListener('click', () => fleetCall('/api/fleet/start'));
+  fleetStopBtn.addEventListener('click', () => fleetCall('/api/fleet/stop'));
+  fleetResetBtn.addEventListener('click', () => fleetCall('/api/fleet/reset'));
 
   refresh();
   setInterval(refresh, 1000);

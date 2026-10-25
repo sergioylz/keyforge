@@ -143,33 +143,69 @@ def test_report_with_ai_falls_back_when_not_configured(client, tmp_path, monkeyp
     assert client.get("/api/status").get_json()["ai_enabled"] is False
 
 
-def test_fleet_audit_detects_reused_factory_key(client):
+def _present(client, uid):
+    """Simula que una tarjeta entra en el campo: el hilo de sondeo la detecta
+    y, en modo auditoría, la audita sola."""
+    import time
+
+    _World.current = uid
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        fleet = client.get("/api/status").get_json()["fleet"]
+        if any(c["uid"] == uid for c in fleet["cards"]):
+            break
+        time.sleep(0.1)
+    _World.current = None
+    time.sleep(1.2)  # el lector "ve" que se retiró y vuelve a armarse
+
+
+def test_fleet_mode_audits_cards_automatically_and_summarises(client):
+    assert client.post("/api/fleet/start").get_json()["ok"]
+    _present(client, "aaaa")
+    _present(client, "bbbb")
+    assert client.post("/api/fleet/stop").get_json()["ok"]
+
+    fleet = client.get("/api/status").get_json()["fleet"]
+    assert fleet["active"] is False
+    assert [c["uid"] for c in fleet["cards"]] == ["aaaa", "bbbb"]
+    assert fleet["cards"][0]["recovered"] == 16
+    assert fleet["reused"][0]["key"] == "ffffffffffff"
+    assert fleet["reused"][0]["factory"] is True
+    assert sorted(fleet["reused"][0]["uids"]) == ["aaaa", "bbbb"]
+
+
+def test_fleet_mode_ignores_repeated_card(client):
+    client.post("/api/fleet/start")
     _World.current = "aaaa"
-    first = client.post("/api/fleet/add").get_json()
-    assert first["ok"]
-    status = client.get("/api/status").get_json()["fleet"]
-    assert [c["uid"] for c in status["cards"]] == ["aaaa"]
-    assert status["cards"][0]["recovered"] == 16
-    assert status["reused"] == []  # con una sola tarjeta no hay nada que comparar
+    import time
 
-    _World.current = "bbbb"
-    assert client.post("/api/fleet/add").get_json()["ok"]
-    status = client.get("/api/status").get_json()["fleet"]
-    assert len(status["cards"]) == 2
-    assert status["reused"][0]["key"] == "ffffffffffff"
-    assert status["reused"][0]["factory"] is True
-    assert sorted(status["reused"][0]["uids"]) == ["aaaa", "bbbb"]
-
-
-def test_fleet_rejects_duplicate_card_and_missing_card(client):
-    assert client.post("/api/fleet/add").status_code == 400  # sin tarjeta
+    time.sleep(1.5)
+    _World.current = None
+    time.sleep(1.2)
     _World.current = "aaaa"
-    assert client.post("/api/fleet/add").get_json()["ok"]
-    assert client.post("/api/fleet/add").status_code == 409  # misma tarjeta
+    time.sleep(1.5)
+    client.post("/api/fleet/stop")
+    assert len(client.get("/api/status").get_json()["fleet"]["cards"]) == 1
 
 
 def test_fleet_reset_empties_the_fleet(client):
-    _World.current = "aaaa"
-    client.post("/api/fleet/add")
+    client.post("/api/fleet/start")
+    _present(client, "aaaa")
+    client.post("/api/fleet/stop")
     assert client.post("/api/fleet/reset").get_json()["ok"]
     assert client.get("/api/status").get_json()["fleet"]["cards"] == []
+
+
+def test_fleet_start_counts_card_already_on_the_reader(client):
+    import time
+
+    _World.current = "aaaa"
+    time.sleep(1.2)  # el sondeo ya la vio antes de empezar
+    client.post("/api/fleet/start")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if client.get("/api/status").get_json()["fleet"]["cards"]:
+            break
+        time.sleep(0.1)
+    client.post("/api/fleet/stop")
+    assert [c["uid"] for c in client.get("/api/status").get_json()["fleet"]["cards"]] == ["aaaa"]
