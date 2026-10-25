@@ -141,3 +141,35 @@ def test_report_with_ai_falls_back_when_not_configured(client, tmp_path, monkeyp
     data = client.post("/api/report", json={"ai": True}).get_json()
     assert data["ok"] and "Resumen con IA no disponible" in data["markdown"]
     assert client.get("/api/status").get_json()["ai_enabled"] is False
+
+
+def test_fleet_audit_detects_reused_factory_key(client):
+    _World.current = "aaaa"
+    first = client.post("/api/fleet/add").get_json()
+    assert first["ok"]
+    status = client.get("/api/status").get_json()["fleet"]
+    assert [c["uid"] for c in status["cards"]] == ["aaaa"]
+    assert status["cards"][0]["recovered"] == 16
+    assert status["reused"] == []  # con una sola tarjeta no hay nada que comparar
+
+    _World.current = "bbbb"
+    assert client.post("/api/fleet/add").get_json()["ok"]
+    status = client.get("/api/status").get_json()["fleet"]
+    assert len(status["cards"]) == 2
+    assert status["reused"][0]["key"] == "ffffffffffff"
+    assert status["reused"][0]["factory"] is True
+    assert sorted(status["reused"][0]["uids"]) == ["aaaa", "bbbb"]
+
+
+def test_fleet_rejects_duplicate_card_and_missing_card(client):
+    assert client.post("/api/fleet/add").status_code == 400  # sin tarjeta
+    _World.current = "aaaa"
+    assert client.post("/api/fleet/add").get_json()["ok"]
+    assert client.post("/api/fleet/add").status_code == 409  # misma tarjeta
+
+
+def test_fleet_reset_empties_the_fleet(client):
+    _World.current = "aaaa"
+    client.post("/api/fleet/add")
+    assert client.post("/api/fleet/reset").get_json()["ok"]
+    assert client.get("/api/status").get_json()["fleet"]["cards"] == []

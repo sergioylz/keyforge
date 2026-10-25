@@ -28,10 +28,12 @@ from keyforge.access import (
     AlreadyAssignedError,
     AssignmentError,
 )
+from keyforge.attacks.orchestrator import attack_card
 from keyforge.clone import dump_card, randomize_card, save_dump, write_dump
 from keyforge.core.models import CardDump
 from keyforge.devices.acr122u import ACR122UDevice
 from keyforge.devices.lock import PhysicalLock
+from keyforge.fleet.audit import audit_fleet
 
 POLL_INTERVAL_SECONDS = 0.4
 CARD_PRESENCE_GRACE_SECONDS = 1.5
@@ -62,6 +64,9 @@ class AppState:
     clone_dump: CardDump | None = None
     clone_result: dict | None = None
 
+    # Auditoría de flota: un volcado de claves por tarjeta auditada
+    fleet_dumps: list[CardDump] = field(default_factory=list)
+
 
 def _ficha_dict(identity) -> dict:
     from dataclasses import asdict
@@ -75,6 +80,28 @@ def _ai_enabled() -> bool:
     from keyforge.ai.report import llm_config
 
     return llm_config() is not None
+
+
+FACTORY_KEY = b"\xff" * 6
+
+
+def _fleet_dict(dumps: list[CardDump]) -> dict:
+    """Resumen de la flota para la GUI: tarjetas auditadas y claves repetidas."""
+    result = audit_fleet(list(dumps))
+    return {
+        "cards": [
+            {
+                "uid": d.identity.uid,
+                "recovered": sum(1 for sk in d.sectors if sk.complete),
+                "sectors": len(d.sectors),
+            }
+            for d in dumps
+        ],
+        "reused": [
+            {"key": key.hex(), "factory": key == FACTORY_KEY, "uids": uids}
+            for key, uids in result.reused_keys.items()
+        ],
+    }
 
 
 def create_app() -> Flask:
@@ -126,8 +153,10 @@ def create_app() -> Flask:
         reader.release_card()
         with state.lock:
             cloning = state.clone_dump is not None
-        if cloning or not access.is_assigned:
-            return  # durante un clonado no se abre la cerradura
+        with state.lock:
+            auditing = bool(state.fleet_dumps)
+        if cloning or auditing or not access.is_assigned:
+            return  # durante un clonado o una auditoría no se abre la cerradura
         decision = access.verify(reader, identity)
         opened = False
         message = decision.reason
@@ -220,6 +249,7 @@ def create_app() -> Flask:
                         "blocks": len(state.clone_dump.raw_blocks) if state.clone_dump else 0,
                         "result": state.clone_result,
                     },
+                    "fleet": _fleet_dict(state.fleet_dumps),
                     "last_open": {"ok": state.last_open_ok, "message": state.last_open_message},
                 }
             )
@@ -384,6 +414,39 @@ def create_app() -> Flask:
         with state.lock:
             state.clone_dump = None
         return jsonify({"ok": True})
+
+    @app.route("/api/fleet/add", methods=["POST"])
+    def api_fleet_add():
+        """Audita la tarjeta que hay sobre el lector y la añade a la flota."""
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            if not identity.card_type.is_mifare_classic_family:
+                return jsonify({"ok": False, "message": "Solo se audita la familia MIFARE Classic."}), 400
+            with state.lock:
+                already = any(d.identity.uid == identity.uid for d in state.fleet_dumps)
+            if already:
+                return jsonify({"ok": False, "message": f"La tarjeta {identity.uid} ya está en la flota; acerca otra."}), 409
+            reader.release_card()
+            try:
+                dump = attack_card(reader, identity, total_sectors=16)
+            except Exception as exc:  # noqa: BLE001
+                return jsonify({"ok": False, "message": f"Error auditando la tarjeta: {exc}"}), 500
+        with state.lock:
+            state.fleet_dumps.append(dump)
+            total = len(state.fleet_dumps)
+        recovered = sum(1 for sk in dump.sectors if sk.complete)
+        return jsonify({
+            "ok": True,
+            "message": f"Tarjeta {identity.uid} añadida ({recovered}/{len(dump.sectors)} sectores con clave). Flota: {total}.",
+        })
+
+    @app.route("/api/fleet/reset", methods=["POST"])
+    def api_fleet_reset():
+        with state.lock:
+            state.fleet_dumps = []
+        return jsonify({"ok": True, "message": "Flota vaciada."})
 
     @app.route("/api/open", methods=["POST"])
     def api_open():
