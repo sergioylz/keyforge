@@ -35,7 +35,8 @@ def cli() -> None:
 
 @cli.command()
 @click.option("--report", is_flag=True, help="Guarda también el informe en Markdown (carpeta reports/).")
-def read(report: bool) -> None:
+@click.option("--ai", "use_ai", is_flag=True, help="Añade al informe un resumen redactado por IA (requiere KEYFORGE_LLM_*).")
+def read(report: bool, use_ai: bool) -> None:
     """Lee la tarjeta presente en el lector y muestra su ficha informativa."""
     with ACR122UDevice() as device:
         click.echo("Acerca una tarjeta al lector...")
@@ -57,7 +58,16 @@ def read(report: bool) -> None:
             out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
             out_dir.mkdir(parents=True, exist_ok=True)
             out = out_dir / f"{identity.uid}.md"
-            out.write_text(render_markdown(identity), encoding="utf-8")
+            ai_summary = None
+            if use_ai:
+                from keyforge.ai.report import LLMError, summarize
+                from keyforge.core.cardinfo import profile_for
+
+                try:
+                    ai_summary = summarize(profile_for(identity.card_type))
+                except LLMError as exc:
+                    click.echo(f"Resumen con IA no disponible: {exc}")
+            out.write_text(render_markdown(identity, ai_summary=ai_summary), encoding="utf-8")
             click.echo(f"\nInforme guardado en {out}")
 
 

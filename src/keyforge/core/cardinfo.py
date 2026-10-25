@@ -216,7 +216,11 @@ def render_text(identity: CardIdentity) -> str:
     return "\n".join(lines)
 
 
-def render_markdown(identity: CardIdentity, extra_notes: list[str] | None = None) -> str:
+def render_markdown(
+    identity: CardIdentity,
+    extra_notes: list[str] | None = None,
+    ai_summary: str | None = None,
+) -> str:
     """Informe en Markdown de la tarjeta identificada (hito 6, versión sin LLM)."""
     p = profile_for(identity.card_type)
     out = [
@@ -234,6 +238,16 @@ def render_markdown(identity: CardIdentity, extra_notes: list[str] | None = None
         f"**Nivel de seguridad:** {p.security_level}",
         "",
     ]
+    if ai_summary:
+        out += [
+            "## Resumen redactado con IA",
+            "",
+            ai_summary,
+            "",
+            "_Texto generado por un modelo de lenguaje a partir del catálogo de KeyForge; "
+            "revisar antes de usarlo._",
+            "",
+        ]
     if p.vulnerabilities:
         out += ["## Vulnerabilidades conocidas", ""]
         for v in p.vulnerabilities:

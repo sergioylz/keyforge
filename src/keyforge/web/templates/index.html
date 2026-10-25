@@ -351,6 +351,7 @@
   const cardFields = document.getElementById('card-fields');
   const pillReader = document.getElementById('pill-reader');
   const pillLock = document.getElementById('pill-lock');
+  let aiEnabled = false;
   const openBtn = document.getElementById('open-btn');
   const openResult = document.getElementById('open-result');
   const assignBtn = document.getElementById('assign-btn');
@@ -389,6 +390,8 @@
     setPill(pillLock, data.lock.connected ? 'Cerradura conectada' : 'Cerradura desconectada', data.lock.connected ? 'ok' : 'bad');
     openBtn.disabled = !data.lock.connected;
 
+    aiEnabled = !!data.ai_enabled;
+    document.getElementById('report-btn').textContent = aiEnabled ? 'Guardar informe (con IA)' : 'Guardar informe';
     const acc = data.access;
     if (acc.assigned) {
       assignedLine.innerHTML = 'Tarjeta autorizada: <code>' + acc.assigned_uid + '</code> (' + (acc.checks_uid ? 'UID + secreto' : 'solo secreto') + '). No se pueden asignar más.';
@@ -545,7 +548,7 @@ document.getElementById('report-btn').addEventListener('click', async () => {
   const out = document.getElementById('report-out');
   msg.textContent = 'Generando informe…';
   try {
-    const r = await fetch('/api/report', { method: 'POST' });
+    const r = await fetch('/api/report', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ ai: aiEnabled }) });
     const data = await r.json();
     msg.textContent = data.message;
     if (data.ok) { out.textContent = data.markdown; out.style.display = 'block'; }

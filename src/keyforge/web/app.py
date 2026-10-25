@@ -71,6 +71,12 @@ def _ficha_dict(identity) -> dict:
     return asdict(profile_for(identity.card_type))
 
 
+def _ai_enabled() -> bool:
+    from keyforge.ai.report import llm_config
+
+    return llm_config() is not None
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     state = AppState()
@@ -199,6 +205,7 @@ def create_app() -> Flask:
                         "connected": state.lock_device_connected,
                         "error": state.lock_device_error,
                     },
+                    "ai_enabled": _ai_enabled(),
                     "card_present": card_present,
                     "card": state.card if card_present else None,
                     "access": {
@@ -255,7 +262,16 @@ def create_app() -> Flask:
         assigned = access.assigned_uid
         if assigned is not None and assigned == identity.uid:
             notes.append("Esta tarjeta es la asignada actualmente a la cerradura de la demo.")
-        markdown = render_markdown(identity, extra_notes=notes)
+        ai_summary = None
+        if (request.get_json(silent=True) or {}).get("ai"):
+            from keyforge.ai.report import LLMError, summarize
+            from keyforge.core.cardinfo import profile_for
+
+            try:
+                ai_summary = summarize(profile_for(identity.card_type))
+            except LLMError as exc:
+                notes.append(f"Resumen con IA no disponible: {exc}")
+        markdown = render_markdown(identity, extra_notes=notes, ai_summary=ai_summary)
 
         out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
         out_dir.mkdir(parents=True, exist_ok=True)

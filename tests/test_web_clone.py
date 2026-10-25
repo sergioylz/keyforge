@@ -132,3 +132,12 @@ def test_randomize_endpoint_rewrites_the_card(client):
     assert data["ok"]
     assert _World.cards["aaaa"][5] != before[5]
     assert _World.cards["aaaa"][7] == before[7]  # trailer intacto
+
+
+def test_report_with_ai_falls_back_when_not_configured(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path / "reports"))
+    monkeypatch.delenv("KEYFORGE_LLM_API_KEY", raising=False)
+    _World.current = "aaaa"
+    data = client.post("/api/report", json={"ai": True}).get_json()
+    assert data["ok"] and "Resumen con IA no disponible" in data["markdown"]
+    assert client.get("/api/status").get_json()["ai_enabled"] is False
