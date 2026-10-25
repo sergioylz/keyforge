@@ -38,6 +38,10 @@ def cli() -> None:
 @click.option("--ai", "use_ai", is_flag=True, help="Añade al informe un resumen redactado por IA (requiere KEYFORGE_LLM_*).")
 def read(report: bool, use_ai: bool) -> None:
     """Lee la tarjeta presente en el lector y muestra su ficha informativa."""
+    if use_ai:
+        from dotenv import load_dotenv
+
+        load_dotenv()
     with ACR122UDevice() as device:
         click.echo("Acerca una tarjeta al lector...")
         identity = device.poll()
@@ -198,6 +202,24 @@ def randomize(new_uid: bool, sectors: int, yes: bool) -> None:
         for block, reason in report.failed:
             click.echo(f"  FALLO bloque {block}: {reason}")
         click.echo("Tarjeta reiniciada." if report.ok else "Reinicio con errores.")
+
+
+@cli.command("llm-models")
+def llm_models() -> None:
+    """Lista los modelos que ofrece la API de IA con tu clave (KEYFORGE_LLM_API_KEY)."""
+    from dotenv import load_dotenv
+
+    from keyforge.ai.report import LLMError, list_models
+
+    load_dotenv()
+    try:
+        names = list_models()
+    except LLMError as exc:
+        click.echo(f"No se pudo obtener la lista: {exc}")
+        return
+    click.echo("Modelos disponibles (copia uno en KEYFORGE_LLM_MODEL):")
+    for name in names:
+        click.echo(f"  {name}")
 
 
 @cli.command("fleet-audit")

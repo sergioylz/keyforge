@@ -84,3 +84,25 @@ def test_markdown_includes_ai_section_only_when_given():
     ident = CardIdentity(uid="aa", card_type=CardType.MIFARE_CLASSIC_1K)
     assert "Resumen redactado con IA" not in render_markdown(ident)
     assert "Resumen redactado con IA" in render_markdown(ident, ai_summary="texto")
+
+
+def test_list_models_returns_sorted_ids_and_sends_only_the_auth_header():
+    seen = {}
+
+    def transport(url, headers, timeout):
+        seen["url"], seen["headers"] = url, headers
+        return {"data": [{"id": "b-modelo"}, {"id": "a-modelo"}]}
+
+    from keyforge.ai.report import list_models
+
+    assert list_models(CFG, transport=transport) == ["a-modelo", "b-modelo"]
+    assert seen["url"] == "https://ejemplo.invalid/v1/models"
+    assert seen["headers"] == {"Authorization": "Bearer clave-de-prueba"}
+
+
+def test_list_models_without_key_raises(monkeypatch):
+    monkeypatch.delenv("KEYFORGE_LLM_API_KEY", raising=False)
+    from keyforge.ai.report import list_models
+
+    with pytest.raises(LLMError):
+        list_models()

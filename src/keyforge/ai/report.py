@@ -85,6 +85,39 @@ def _http_transport(url: str, headers: dict, payload: dict, timeout: float) -> d
         return json.loads(resp.read().decode("utf-8"))
 
 
+def list_models(
+    config: LLMConfig | None = None,
+    *,
+    transport: Callable[[str, dict, float], dict] | None = None,
+) -> list[str]:
+    """Nombres de los modelos que la API ofrece con esta clave.
+
+    Solo hace falta la clave (y la URL base, si no es la de xAI); el modelo
+    puede estar sin configurar."""
+    if config is None:
+        key = os.environ.get("KEYFORGE_LLM_API_KEY", "").strip()
+        if not key:
+            raise LLMError("Falta KEYFORGE_LLM_API_KEY en el .env.")
+        base = os.environ.get("KEYFORGE_LLM_BASE_URL", "").strip() or DEFAULT_BASE_URL
+        config = LLMConfig(api_key=key, model="", base_url=base.rstrip("/"))
+    transport = transport or _http_get
+    headers = {"Authorization": f"Bearer {config.api_key}"}
+    try:
+        data = transport(f"{config.base_url}/models", headers, REQUEST_TIMEOUT_SECONDS)
+        names = [m["id"] for m in data["data"]]
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise LLMError(f"No se pudo contactar con la API: {type(exc).__name__}") from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise LLMError("Respuesta de la API con formato inesperado.") from exc
+    return sorted(names)
+
+
+def _http_get(url: str, headers: dict, timeout: float) -> dict:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - URL de configuración propia
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def summarize(
     profile: CardProfile,
     *,
