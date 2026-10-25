@@ -18,6 +18,7 @@ import time
 import click
 
 from keyforge.attacks.orchestrator import attack_card
+from keyforge.core.cardinfo import render_markdown, render_text
 from keyforge.devices.acr122u import ACR122UDevice
 from keyforge.fleet.audit import audit_fleet
 
@@ -33,8 +34,9 @@ def cli() -> None:
 
 
 @cli.command()
-def read() -> None:
-    """Lee la tarjeta presente en el lector y muestra su identidad."""
+@click.option("--report", is_flag=True, help="Guarda también el informe en Markdown (carpeta reports/).")
+def read(report: bool) -> None:
+    """Lee la tarjeta presente en el lector y muestra su ficha informativa."""
     with ACR122UDevice() as device:
         click.echo("Acerca una tarjeta al lector...")
         identity = device.poll()
@@ -46,6 +48,17 @@ def read() -> None:
         click.echo(f"Tipo: {identity.card_type.label}")
         if not identity.card_type.is_mifare_classic_family:
             click.echo("Nota: no es MIFARE Classic; KeyForge solo audita esa familia.")
+        click.echo("")
+        click.echo(render_text(identity))
+        if report:
+            import os
+            from pathlib import Path
+
+            out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / f"{identity.uid}.md"
+            out.write_text(render_markdown(identity), encoding="utf-8")
+            click.echo(f"\nInforme guardado en {out}")
 
 
 @cli.command()

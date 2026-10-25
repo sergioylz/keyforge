@@ -63,6 +63,14 @@ class AppState:
     clone_result: dict | None = None
 
 
+def _ficha_dict(identity) -> dict:
+    from dataclasses import asdict
+
+    from keyforge.core.cardinfo import profile_for
+
+    return asdict(profile_for(identity.card_type))
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     state = AppState()
@@ -155,6 +163,7 @@ def create_app() -> Flask:
                         "card_type": identity.card_type.value,
                         "card_type_label": identity.card_type.label,
                         "classic": identity.card_type.is_mifare_classic_family,
+                        "ficha": _ficha_dict(identity),
                     }
                     state.card_last_seen = time.monotonic()
 

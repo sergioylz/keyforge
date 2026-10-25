@@ -269,6 +269,11 @@
         <div class="field"><div class="k">Tipo</div><div class="v" id="f-type">—</div></div>
         <div class="field"><div class="k">ATR</div><div class="v" id="f-atr">—</div></div>
       </div>
+
+      <details class="ficha" id="ficha" style="display:none; max-width:560px; text-align:left; margin-top:12px;">
+        <summary>Ficha informativa y vulnerabilidades conocidas</summary>
+        <div id="ficha-body"></div>
+      </details>
     </div>
 
     <div class="access" id="access">
@@ -409,7 +414,9 @@
       document.getElementById('f-uid').textContent = data.card.uid;
       document.getElementById('f-type').textContent = data.card.card_type_label || data.card.card_type;
       document.getElementById('f-atr').textContent = data.card.atr ?? '—';
+      renderFicha(data.card.ficha);
     } else {
+      document.getElementById('ficha').style.display = 'none';
       ring.className = 'ring waiting';
       ring.textContent = '◌';
       stageLabel.className = 'stage-label';
@@ -468,6 +475,34 @@
 
   refresh();
   setInterval(refresh, 1000);
+// Ficha por tipo de tarjeta. Se construye con textContent, nunca con
+// innerHTML, aunque el contenido venga del catálogo propio.
+let fichaKey = null;
+function renderFicha(f) {
+  const box = document.getElementById('ficha');
+  if (!f) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  if (fichaKey === f.name) return;  // no reconstruir en cada sondeo
+  fichaKey = f.name;
+  const body = document.getElementById('ficha-body');
+  body.replaceChildren();
+  const add = (tag, text) => { const e = document.createElement(tag); e.textContent = text; body.appendChild(e); };
+  const list = (items) => {
+    const ul = document.createElement('ul');
+    items.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    body.appendChild(ul);
+  };
+  add('p', f.summary);
+  add('p', 'Seguridad: ' + f.security_level);
+  if (f.vulnerabilities.length) {
+    add('h3', 'Vulnerabilidades conocidas');
+    list(f.vulnerabilities.map(v => '[' + v.severity + '] ' + v.name + ': ' + v.description));
+  }
+  if (f.recommendations.length) {
+    add('h3', 'Qué hacer');
+    list(f.recommendations);
+  }
+}
 </script>
 </body>
 </html>
