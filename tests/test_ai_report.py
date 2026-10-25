@@ -123,4 +123,5 @@ def test_http_errors_show_status_and_hint_but_not_the_body(code, fragment):
         list_models(CFG, transport=transport)
     msg = str(e.value)
     assert f"HTTP {code}" in msg and fragment in msg
-    assert "clave-de-prueba" not in msg
+    assert "clave-de-prueba" not in msg  # el mensaje del servidor llega con la clave ocultada
+    assert "***" in msg

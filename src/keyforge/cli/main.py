@@ -209,9 +209,17 @@ def llm_models() -> None:
     """Lista los modelos que ofrece la API de IA con tu clave (KEYFORGE_LLM_API_KEY)."""
     from dotenv import load_dotenv
 
-    from keyforge.ai.report import LLMError, list_models
+    import os
+
+    from keyforge.ai.report import DEFAULT_BASE_URL, LLMError, list_models
 
     load_dotenv()
+    key = os.environ.get("KEYFORGE_LLM_API_KEY", "").strip()
+    base = os.environ.get("KEYFORGE_LLM_BASE_URL", "").strip() or DEFAULT_BASE_URL
+    click.echo(f"URL base: {base}")
+    click.echo(
+        f"Clave: {'empieza por ' + repr(key[:4]) + ', ' + str(len(key)) + ' caracteres' if key else 'NO configurada'}"
+    )
     try:
         names = list_models()
     except LLMError as exc:

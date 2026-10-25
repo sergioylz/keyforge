@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -53,10 +54,35 @@ _HTTP_HINTS = {
 }
 
 
-def _describe_http_error(exc: urllib.error.HTTPError) -> str:
-    """Solo el código y una pista: el cuerpo de la respuesta puede citar la clave."""
+def _redact(text: str, secret: str) -> str:
+    """Oculta la clave y cualquier cadena larga que parezca una clave."""
+    if secret:
+        text = text.replace(secret, "***")
+    return re.sub(r"[A-Za-z0-9_\-]{20,}", "***", text)
+
+
+def _server_message(exc: urllib.error.HTTPError, secret: str) -> str:
+    """Mensaje de error del servidor, corto y sin claves."""
+    try:
+        raw = exc.read(600).decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    try:
+        data = json.loads(raw)
+        err = data.get("error", data)
+        raw = err.get("message", raw) if isinstance(err, dict) else str(err)
+    except (ValueError, AttributeError):
+        pass
+    return _redact(" ".join(str(raw).split()), secret)[:200]
+
+
+def _describe_http_error(exc: urllib.error.HTTPError, secret: str = "") -> str:
     hint = _HTTP_HINTS.get(exc.code, "error del servidor" if exc.code >= 500 else "error de la API")
-    return f"La API respondió HTTP {exc.code}: {hint}."
+    msg = f"La API respondió HTTP {exc.code}: {hint}."
+    detail = _server_message(exc, secret)
+    if detail:
+        msg += f' Mensaje del servidor: "{detail}"'
+    return msg
 
 
 class LLMError(Exception):
@@ -123,7 +149,7 @@ def list_models(
         data = transport(f"{config.base_url}/models", headers, REQUEST_TIMEOUT_SECONDS)
         names = [m["id"] for m in data["data"]]
     except urllib.error.HTTPError as exc:
-        raise LLMError(_describe_http_error(exc)) from exc
+        raise LLMError(_describe_http_error(exc, config.api_key)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"No se pudo contactar con la API: {type(exc).__name__}") from exc
     except (KeyError, TypeError, ValueError) as exc:
@@ -163,7 +189,7 @@ def summarize(
         data = transport(f"{config.base_url}/chat/completions", headers, payload, REQUEST_TIMEOUT_SECONDS)
         text = data["choices"][0]["message"]["content"]
     except urllib.error.HTTPError as exc:
-        raise LLMError(_describe_http_error(exc)) from exc
+        raise LLMError(_describe_http_error(exc, config.api_key)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"No se pudo contactar con la API: {type(exc).__name__}") from exc
     except (KeyError, IndexError, TypeError, ValueError) as exc:
