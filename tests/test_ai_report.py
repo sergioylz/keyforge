@@ -97,7 +97,8 @@ def test_list_models_returns_sorted_ids_and_sends_only_the_auth_header():
 
     assert list_models(CFG, transport=transport) == ["a-modelo", "b-modelo"]
     assert seen["url"] == "https://ejemplo.invalid/v1/models"
-    assert seen["headers"] == {"Authorization": "Bearer clave-de-prueba"}
+    assert seen["headers"]["Authorization"] == "Bearer clave-de-prueba"
+    assert "KeyForge" in seen["headers"]["User-Agent"]
 
 
 def test_list_models_without_key_raises(monkeypatch):
@@ -106,3 +107,20 @@ def test_list_models_without_key_raises(monkeypatch):
 
     with pytest.raises(LLMError):
         list_models()
+
+
+@pytest.mark.parametrize("code,fragment", [(401, "clave"), (404, "BASE_URL"), (403, "permiso"), (500, "servidor")])
+def test_http_errors_show_status_and_hint_but_not_the_body(code, fragment):
+    import io
+    import urllib.error
+
+    from keyforge.ai.report import list_models
+
+    def transport(url, headers, timeout):
+        raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b"Incorrect API key: clave-de-prueba"))
+
+    with pytest.raises(LLMError) as e:
+        list_models(CFG, transport=transport)
+    msg = str(e.value)
+    assert f"HTTP {code}" in msg and fragment in msg
+    assert "clave-de-prueba" not in msg

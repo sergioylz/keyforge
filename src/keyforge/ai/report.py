@@ -42,6 +42,23 @@ SYSTEM_PROMPT = (
 )
 
 
+USER_AGENT = "KeyForge/0.1 (laboratorio de seguridad defensiva)"
+
+_HTTP_HINTS = {
+    400: "petición rechazada (revisa el nombre del modelo)",
+    401: "clave no válida o mal copiada (revisa KEYFORGE_LLM_API_KEY)",
+    403: "sin permiso: la clave no tiene acceso, no hay créditos, o la API bloquea la petición",
+    404: "dirección o modelo no encontrados (revisa KEYFORGE_LLM_BASE_URL y KEYFORGE_LLM_MODEL)",
+    429: "demasiadas peticiones o sin cuota",
+}
+
+
+def _describe_http_error(exc: urllib.error.HTTPError) -> str:
+    """Solo el código y una pista: el cuerpo de la respuesta puede citar la clave."""
+    hint = _HTTP_HINTS.get(exc.code, "error del servidor" if exc.code >= 500 else "error de la API")
+    return f"La API respondió HTTP {exc.code}: {hint}."
+
+
 class LLMError(Exception):
     """No se pudo obtener el resumen (sin configurar, red, respuesta inválida)."""
 
@@ -101,10 +118,12 @@ def list_models(
         base = os.environ.get("KEYFORGE_LLM_BASE_URL", "").strip() or DEFAULT_BASE_URL
         config = LLMConfig(api_key=key, model="", base_url=base.rstrip("/"))
     transport = transport or _http_get
-    headers = {"Authorization": f"Bearer {config.api_key}"}
+    headers = {"Authorization": f"Bearer {config.api_key}", "User-Agent": USER_AGENT}
     try:
         data = transport(f"{config.base_url}/models", headers, REQUEST_TIMEOUT_SECONDS)
         names = [m["id"] for m in data["data"]]
+    except urllib.error.HTTPError as exc:
+        raise LLMError(_describe_http_error(exc)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"No se pudo contactar con la API: {type(exc).__name__}") from exc
     except (KeyError, TypeError, ValueError) as exc:
@@ -138,10 +157,13 @@ def summarize(
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {config.api_key}",
+        "User-Agent": USER_AGENT,
     }
     try:
         data = transport(f"{config.base_url}/chat/completions", headers, payload, REQUEST_TIMEOUT_SECONDS)
         text = data["choices"][0]["message"]["content"]
+    except urllib.error.HTTPError as exc:
+        raise LLMError(_describe_http_error(exc)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"No se pudo contactar con la API: {type(exc).__name__}") from exc
     except (KeyError, IndexError, TypeError, ValueError) as exc:
