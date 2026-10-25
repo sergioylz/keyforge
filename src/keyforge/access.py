@@ -156,6 +156,38 @@ class AccessController:
             return AccessDecision(False, "El secreto de la tarjeta no coincide (posible copia incompleta).")
         return AccessDecision(True, "Tarjeta autorizada.")
 
+    def rotate(self, device: NFCDevice, identity: CardIdentity) -> None:
+        """Revoca todas las copias anteriores: escribe un secreto nuevo en la
+        tarjeta presente y guarda su huella.
+
+        La tarjeta presente debe superar antes la verificación (es una de las
+        autorizadas hasta ahora). Las copias hechas con el secreto antiguo
+        quedan denegadas. No protege de copias que se hagan DESPUÉS de rotar:
+        quien clone la tarjeta con el secreto nuevo vuelve a ser válido."""
+        data = self._load()
+        if data is None:
+            raise AssignmentError("No hay ninguna tarjeta asignada.")
+        decision = self.verify(device, identity)
+        if not decision.granted:
+            raise AssignmentError(f"La tarjeta presente no está autorizada: {decision.reason}")
+
+        secret = secrets.token_bytes(16)
+        try:
+            if not device.authenticate(data["sector"], bytes.fromhex(data["key"]), data["key_type"]):
+                raise AssignmentError("El sector no autentica con la clave guardada.")
+            device.write_block(data["block"], secret)
+            if device.read_block(data["block"]) != secret:
+                raise AssignmentError("El bloque leído no coincide con lo escrito.")
+        except AssignmentError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise AssignmentError(f"No se pudo escribir el secreto nuevo: {exc}") from exc
+
+        data["secret_sha256"] = hashlib.sha256(secret).hexdigest()
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(self.path)
+
     def clear(self) -> None:
         """Quita la asignación actual (no modifica la tarjeta)."""
         try:

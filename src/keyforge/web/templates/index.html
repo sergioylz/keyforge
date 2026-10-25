@@ -285,6 +285,7 @@
       <label class="check" id="uid-check-label"><input type="checkbox" id="check-uid"> Exigir también el UID (un clon con otro UID no abriría)</label>
       <button class="open-btn" id="assign-btn" disabled>Asignar esta tarjeta a la cerradura</button>
       <div class="access-verdict" id="access-verdict"></div>
+      <button class="link-btn" id="revoke-btn" style="display:none;">Revocar copias (renovar secreto con la tarjeta puesta)</button>
       <button class="link-btn" id="unassign-btn" style="display:none;">Quitar asignación</button>
     </div>
 
@@ -322,6 +323,7 @@
   const openResult = document.getElementById('open-result');
   const assignBtn = document.getElementById('assign-btn');
   const unassignBtn = document.getElementById('unassign-btn');
+  const revokeBtn = document.getElementById('revoke-btn');
   const assignedLine = document.getElementById('assigned-line');
   const verdict = document.getElementById('access-verdict');
   const uidLabel = document.getElementById('uid-check-label');
@@ -361,12 +363,14 @@
       assignBtn.style.display = 'none';
       uidLabel.style.display = 'none';
       unassignBtn.style.display = '';
+      revokeBtn.style.display = '';
     } else {
       assignedLine.textContent = 'Ninguna tarjeta asignada.';
       assignBtn.style.display = '';
       uidLabel.style.display = '';
       assignBtn.disabled = !(data.card_present && data.card);
       unassignBtn.style.display = 'none';
+      revokeBtn.style.display = 'none';
     }
     if (acc.last) {
       verdict.textContent = (acc.last.granted ? 'Acceso concedido · ' : 'Acceso denegado · ') + acc.last.reason + ' (UID ' + acc.last.uid + ')';
@@ -447,6 +451,18 @@
     if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará como la única autorizada. ¿Continuar?')) { return; }
     try {
       const res = await fetch('/api/assign', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ check_uid: checkUid.checked }) });
+      const data = await res.json();
+      assignMessage = { ok: data.ok, text: data.message };
+    } catch (e) {
+      assignMessage = { ok: false, text: 'No se pudo contactar con el backend.' };
+    }
+    refresh();
+  });
+
+  revokeBtn.addEventListener('click', async () => {
+    if (!confirm('Se escribirá un secreto nuevo en la tarjeta que hay sobre el lector. Las copias hechas antes dejarán de abrir. ¿Continuar?')) { return; }
+    try {
+      const res = await fetch('/api/revoke', { method: 'POST' });
       const data = await res.json();
       assignMessage = { ok: data.ok, text: data.message };
     } catch (e) {

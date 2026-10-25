@@ -103,3 +103,16 @@ def test_report_endpoint_generates_and_saves_markdown(client, tmp_path, monkeypa
     data = client.post("/api/report").get_json()
     assert data["ok"] and "# Informe KeyForge" in data["markdown"]
     assert (tmp_path / "reports" / "aaaa.md").exists()
+
+
+def test_revoke_endpoint_invalidates_copy_made_before(client):
+    _World.current = "aaaa"
+    assert client.post("/api/assign", json={"check_uid": False}).get_json()["ok"]
+
+    # copia del contenido actual en "bbbb"
+    _World.cards["bbbb"] = dict(_World.cards["aaaa"])
+
+    assert client.post("/api/revoke").get_json()["ok"]   # rota con la original puesta
+
+    _World.current = "bbbb"
+    assert client.post("/api/revoke").status_code == 400  # la copia vieja ya no es válida

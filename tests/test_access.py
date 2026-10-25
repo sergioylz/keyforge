@@ -136,3 +136,32 @@ def test_without_uid_check_missing_secret_is_still_denied(access):
 
     other = _FakeCard(uid="11223344")
     assert not access.verify(other, other.identity()).granted
+
+
+def test_rotate_revokes_older_copies_but_keeps_the_rotated_card(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), check_uid=False)
+    old_copy = _FakeCard(uid="11223344", blocks=card.blocks)  # copia con el secreto antiguo
+    assert access.verify(old_copy, old_copy.identity()).granted
+
+    access.rotate(card, card.identity())
+
+    assert access.verify(card, card.identity()).granted
+    decision = access.verify(old_copy, old_copy.identity())
+    assert not decision.granted and "secreto" in decision.reason
+
+
+def test_rotate_requires_an_authorized_card_present(access):
+    card = _FakeCard()
+    access.assign(card, card.identity())
+
+    stranger = _FakeCard(uid="11223344")
+    with pytest.raises(AssignmentError):
+        access.rotate(stranger, stranger.identity())
+    assert access.verify(card, card.identity()).granted  # nada cambió
+
+
+def test_rotate_without_assignment_fails(access):
+    card = _FakeCard()
+    with pytest.raises(AssignmentError):
+        access.rotate(card, card.identity())

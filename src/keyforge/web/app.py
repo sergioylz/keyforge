@@ -263,6 +263,28 @@ def create_app() -> Flask:
         out.write_text(markdown, encoding="utf-8")
         return jsonify({"ok": True, "message": f"Informe guardado en {out}", "path": str(out), "markdown": markdown})
 
+    @app.route("/api/revoke", methods=["POST"])
+    def api_revoke():
+        """Renueva el secreto de la tarjeta presente: las copias anteriores
+        dejan de abrir la cerradura."""
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            reader.release_card()
+            try:
+                access.rotate(reader, identity)
+            except AssignmentError as exc:
+                return jsonify({"ok": False, "message": str(exc)}), 400
+        with state.lock:
+            state.last_access = None
+        return jsonify(
+            {
+                "ok": True,
+                "message": "Secreto renovado: las copias anteriores de esta tarjeta ya no abren la cerradura.",
+            }
+        )
+
     @app.route("/api/unassign", methods=["POST"])
     def api_unassign():
         access.clear()
