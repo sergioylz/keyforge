@@ -157,8 +157,8 @@ def findings(facts: AuditFacts) -> list[Finding]:
         ))
     if facts.reused_keys:
         detail = (
-            f"{facts.reused_keys} claves se repiten entre tarjetas (hasta {facts.max_cards_sharing_a_key} "
-            "tarjetas con la misma clave)."
+            ("1 clave se repite" if facts.reused_keys == 1 else f"{facts.reused_keys} claves se repiten")
+            + f" entre tarjetas (hasta {facts.max_cards_sharing_a_key} tarjetas con la misma clave)."
         )
         if facts.reused_factory_key:
             detail += " Una de ellas es la clave de fábrica."
@@ -251,7 +251,7 @@ def render_markdown(result: StrategyResult) -> str:
     ]
     if result.findings:
         for item in result.findings:
-            out.append(f"- **[{item.priority}] {item.title}:** {item.detail} *Acción:* {item.action}")
+            out.append(f"- **[{item.priority}] {item.title}:** {item.detail} _Acción:_ {item.action}")
     else:
         out.append("- Sin hallazgos con los datos disponibles.")
     out.append("")

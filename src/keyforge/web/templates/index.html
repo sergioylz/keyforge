@@ -255,7 +255,8 @@
   .md { background: #000; border: 1px solid var(--panel-border); padding: 12px 14px; margin-top: 8px;
         font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
   .md h1 { font-size: 15px; color: var(--accent); margin: 0 0 8px; }
-  .md h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--warn); margin: 14px 0 4px; }
+  .md h2::before, .md h2::after { content: none; }
+  .md h2 { position: static; transform: none; background: none; border: 0; padding: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--warn); margin: 14px 0 4px; }
   .md p { margin: 6px 0; }
   .md ul { margin: 4px 0; padding-left: 18px; }
   .md li { margin: 3px 0; }
@@ -649,13 +650,13 @@ document.getElementById('report-btn').addEventListener('click', async () => {
 // Render mínimo de Markdown (títulos, listas, negrita, cursiva, código).
 // Solo usa textContent y createElement: nunca innerHTML.
 function mdInline(parent, text) {
-  const re = /(\*\*[^*]+\*\*|_[^_]+_|`[^`]+`)/g;
+  const re = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|_[^_]+_|`[^`]+`)/g;
   text.split(re).forEach(part => {
     if (!part) return;
     let el = null;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) { el = document.createElement('strong'); el.textContent = part.slice(2, -2); }
     else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) { el = document.createElement('code'); el.textContent = part.slice(1, -1); }
-    else if (part.startsWith('_') && part.endsWith('_') && part.length > 2) { el = document.createElement('em'); el.textContent = part.slice(1, -1); }
+    else if (((part.startsWith('_') && part.endsWith('_')) || (part.startsWith('*') && part.endsWith('*'))) && part.length > 2) { el = document.createElement('em'); el.textContent = part.slice(1, -1); }
     parent.appendChild(el || document.createTextNode(part));
   });
 }
