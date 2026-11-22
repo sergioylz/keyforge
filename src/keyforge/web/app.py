@@ -16,6 +16,9 @@ lector no admite operaciones concurrentes.
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
+
 import os
 import threading
 import time
@@ -483,6 +486,28 @@ def create_app() -> Flask:
                 state.fleet_last = None
                 total = len(state.fleet_dumps)
         return jsonify({"ok": True, "message": f"Auditoría detenida con {total} tarjetas."})
+
+    @app.route("/api/fleet/plan", methods=["POST"])
+    def api_fleet_plan():
+        """Plan de remediación de la flota auditada (reglas + IA opcional)."""
+        from keyforge.ai.strategy import plan as make_plan, render_markdown as plan_md
+
+        with state.lock:
+            dumps = list(state.fleet_dumps)
+            active = state.fleet_active
+        if active:
+            return jsonify({"ok": False, "message": "Detén la auditoría antes de pedir el plan."}), 409
+        if not dumps:
+            return jsonify({"ok": False, "message": "No hay tarjetas auditadas en la flota."}), 400
+        body = request.get_json(silent=True) or {}
+        result = make_plan(dumps, use_ai=bool(body.get("ai")))
+        markdown = plan_md(result)
+        out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        path = out_dir / f"plan-flota-{stamp}.md"
+        path.write_text(markdown, encoding="utf-8")
+        return jsonify({"ok": True, "markdown": markdown, "path": str(path), "ai_error": result.ai_error})
 
     @app.route("/api/fleet/reset", methods=["POST"])
     def api_fleet_reset():

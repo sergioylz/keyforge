@@ -99,7 +99,8 @@ def read(report: bool, use_ai: bool) -> None:
     type=int,
     help="Número de sectores a auditar (16 en MIFARE Classic 1K, 40 en 4K)",
 )
-def attack(sectors: int) -> None:
+@click.option("--plan", "show_plan", is_flag=True, help="Muestra además el plan de remediación (reglas + IA si está configurada).")
+def attack(sectors: int, show_plan: bool) -> None:
     """Lanza el ataque de recuperación de claves sobre la tarjeta presente.
 
     Hoy solo el diccionario de claves conocidas está implementado contra
@@ -132,6 +133,8 @@ def attack(sectors: int) -> None:
                     f"  Sector {sector_keys.sector}: sin clave "
                     "(diccionario agotado, nested attack pendiente)"
                 )
+        if show_plan:
+            _print_plan([dump])
 
 
 def _wait_for_card(device, exclude_uid: str | None = None, timeout: float = 60.0):
@@ -255,7 +258,8 @@ def llm_models() -> None:
     type=int,
     help="Número de sectores por tarjeta (16 en MIFARE Classic 1K, 40 en 4K)",
 )
-def fleet_audit(cards: int, sectors: int) -> None:
+@click.option("--plan", "show_plan", is_flag=True, help="Muestra además el plan de remediación (reglas + IA si está configurada).")
+def fleet_audit(cards: int, sectors: int, show_plan: bool) -> None:
     """Audita varias tarjetas en secuencia y busca claves reutilizadas.
 
     Reutiliza `attack_card` tarjeta a tarjeta (mismo motor que el
@@ -284,6 +288,26 @@ def fleet_audit(cards: int, sectors: int) -> None:
             click.echo(f"  {key.hex()}: {', '.join(uids)}")
     else:
         click.echo("No se ha detectado reutilización de claves entre estas tarjetas.")
+    if show_plan:
+        _print_plan(dumps)
+
+
+def _print_plan(dumps) -> None:
+    """Imprime el plan de remediación y lo guarda en reports/."""
+    import os
+    from datetime import datetime
+    from pathlib import Path
+
+    from keyforge.ai.strategy import plan, render_markdown
+
+    click.echo("\nGenerando el plan de remediación...")
+    markdown = render_markdown(plan(dumps))
+    click.echo(markdown)
+    out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"plan-{datetime.now().strftime('%Y%m%d-%H%M%S')}.md"
+    out.write_text(markdown, encoding="utf-8")
+    click.echo(f"Plan guardado en {out}")
 
 
 @cli.command("gui")

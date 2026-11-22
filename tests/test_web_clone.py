@@ -209,3 +209,18 @@ def test_fleet_start_counts_card_already_on_the_reader(client):
         time.sleep(0.1)
     client.post("/api/fleet/stop")
     assert [c["uid"] for c in client.get("/api/status").get_json()["fleet"]["cards"]] == ["aaaa"]
+
+
+def test_fleet_plan_after_stop(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path))
+    assert client.post("/api/fleet/plan").status_code == 400  # flota vacía
+    client.post("/api/fleet/start")
+    _present(client, "aaaa")
+    assert client.post("/api/fleet/plan").status_code == 409  # todavía en marcha
+    _present(client, "bbbb")
+    client.post("/api/fleet/stop")
+    data = client.post("/api/fleet/plan", json={"ai": False}).get_json()
+    assert data["ok"]
+    assert "Claves reutilizadas en la flota" in data["markdown"]
+    assert "aaaa" not in data["markdown"]  # el plan no lleva UID
+    assert list(tmp_path.glob("plan-flota-*.md"))

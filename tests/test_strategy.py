@@ -1,30 +1,70 @@
-from keyforge.core.models import CardDump, CardIdentity, SectorKeys
-from keyforge.core.strategy import next_sector_to_attack
+import json
+
+from keyforge.ai.report import LLMConfig
+from keyforge.ai.strategy import build_messages, collect_facts, findings, plan, render_markdown
+from keyforge.core.models import CardDump, CardIdentity, CardType, SectorKeys
+
+FF = bytes.fromhex("ffffffffffff")
+PUB = bytes.fromhex("a0a1a2a3a4a5")
+PRIV = bytes.fromhex("1234567890ab")
+CFG = LLMConfig(api_key="clave-de-prueba", model="m", base_url="https://api.example/v1")
 
 
-def _dump(sectors: list[int]) -> CardDump:
-    return CardDump(
-        identity=CardIdentity(uid="UID1"),
-        sectors=[SectorKeys(sector=s) for s in sectors],
-    )
+def dump(uid, keys, magic=None):
+    identity = CardIdentity(uid=uid, card_type=CardType.MIFARE_CLASSIC_1K, magic=magic)
+    return CardDump(identity=identity, sectors=[SectorKeys(i, key_a=k) for i, k in enumerate(keys)])
 
 
-def test_picks_first_unattacked_sector_in_order():
-    dump = _dump(sectors=[0, 1])
-    assert next_sector_to_attack(dump, total_sectors=4) == 2
+def test_facts_classify_keys_and_reuse():
+    facts = collect_facts([dump("aa", [FF, FF, PUB, None]), dump("bb", [FF, PRIV, None, None], magic="Gen 2")])
+    assert facts.cards == 2 and facts.sectors_total == 8
+    assert facts.sectors_with_factory_key == 3
+    assert facts.sectors_with_public_key == 1
+    assert facts.sectors_with_other_key == 1
+    assert facts.reused_keys == 1 and facts.reused_factory_key
+    assert facts.magic_cards == 1 and facts.cards_fully_open == 0
 
 
-def test_skips_already_attacked_sectors_out_of_order():
-    dump = _dump(sectors=[1])
-    # el 0 no se ha intentado todavía, aunque el 1 (posterior) sí
-    assert next_sector_to_attack(dump, total_sectors=4) == 0
+def test_findings_are_ordered_by_priority():
+    found = findings(collect_facts([dump("aa", [FF] * 4), dump("bb", [FF] * 4, magic="Gen 1a")]))
+    priorities = [f.priority for f in found]
+    assert priorities == sorted(priorities, key=["alta", "media", "informativa"].index)
+    titles = {f.title for f in found}
+    assert {"Claves de fábrica en uso", "Claves reutilizadas en la flota", "Tarjetas completamente legibles"} <= titles
 
 
-def test_returns_none_when_all_sectors_attacked():
-    dump = _dump(sectors=[0, 1, 2, 3])
-    assert next_sector_to_attack(dump, total_sectors=4) is None
+def test_messages_never_include_uid_or_keys():
+    dumps = [dump("2ce6e5a9", [FF, PRIV]), dump("9f01aa22", [FF, PRIV])]
+    facts = collect_facts(dumps)
+    text = json.dumps(build_messages(facts, findings(facts)), ensure_ascii=False).lower()
+    for secret in ("2ce6e5a9", "9f01aa22", "ffffffffffff", "1234567890ab"):
+        assert secret not in text
 
 
-def test_empty_dump_starts_at_sector_zero():
-    dump = _dump(sectors=[])
-    assert next_sector_to_attack(dump, total_sectors=16) == 0
+def test_plan_without_ai_still_has_findings():
+    result = plan([dump("aa", [FF, FF])], use_ai=False)
+    assert result.findings and result.ai_plan is None
+    assert "una sola tarjeta" in result.notes[0]
+
+
+def test_plan_with_ai_uses_the_model_text():
+    seen = {}
+
+    def transport(url, headers, payload, timeout):
+        seen["payload"] = payload
+        return {"choices": [{"message": {"content": "- Cambiar claves de fábrica"}}]}
+
+    result = plan([dump("aa", [FF]), dump("bb", [FF])], config=CFG, transport=transport)
+    assert result.ai_plan == "- Cambiar claves de fábrica"
+    assert "<datos>" in seen["payload"]["messages"][1]["content"]
+    md = render_markdown(result)
+    assert "Plan priorizado redactado con IA" in md and "[alta]" in md
+
+
+def test_plan_survives_api_failure():
+    def transport(url, headers, payload, timeout):
+        raise OSError("sin red")
+
+    result = plan([dump("aa", [FF])], config=CFG, transport=transport)
+    assert result.ai_plan is None and "No se pudo contactar" in result.ai_error
+    assert "Plan con IA no disponible" in render_markdown(result)

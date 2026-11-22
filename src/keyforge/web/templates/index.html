@@ -336,10 +336,12 @@
       <div class="clone-actions">
         <button class="open-btn" id="fleet-start-btn">Empezar auditoría</button>
         <button class="open-btn" id="fleet-stop-btn" style="display:none;">Detener y ver resumen</button>
+        <button class="link-btn" id="fleet-plan-btn" style="display:none;">Plan de remediación</button>
         <button class="link-btn" id="fleet-reset-btn" style="display:none;">Vaciar</button>
       </div>
       <ul class="fleet-list" id="fleet-list"></ul>
       <div class="access-verdict" id="fleet-verdict"></div>
+      <div class="md" id="fleet-plan-out"></div>
     </div>
 
     <div class="actions">
@@ -570,6 +572,8 @@
   const fleetStartBtn = document.getElementById('fleet-start-btn');
   const fleetStopBtn = document.getElementById('fleet-stop-btn');
   const fleetResetBtn = document.getElementById('fleet-reset-btn');
+  const fleetPlanBtn = document.getElementById('fleet-plan-btn');
+  const fleetPlanOut = document.getElementById('fleet-plan-out');
   const fleetList = document.getElementById('fleet-list');
   const fleetVerdict = document.getElementById('fleet-verdict');
   function renderFleet(fleet) {
@@ -577,6 +581,9 @@
     fleetStartBtn.style.display = f.active ? 'none' : '';
     fleetStopBtn.style.display = f.active ? '' : 'none';
     fleetResetBtn.style.display = (!f.active && f.cards.length) ? '' : 'none';
+    fleetPlanBtn.style.display = (!f.active && f.cards.length) ? '' : 'none';
+    fleetPlanBtn.textContent = aiEnabled ? 'Plan de remediación (con IA)' : 'Plan de remediación';
+    if (f.active || !f.cards.length) fleetPlanOut.textContent = '';
     fleetList.textContent = '';
     f.cards.forEach(c => {
       const li = document.createElement('li');
@@ -609,6 +616,17 @@
   fleetStartBtn.addEventListener('click', () => fleetCall('/api/fleet/start'));
   fleetStopBtn.addEventListener('click', () => fleetCall('/api/fleet/stop'));
   fleetResetBtn.addEventListener('click', () => fleetCall('/api/fleet/reset'));
+  fleetPlanBtn.addEventListener('click', async () => {
+    fleetPlanBtn.disabled = true;
+    fleetPlanOut.textContent = aiEnabled ? 'Generando el plan con IA…' : 'Generando el plan…';
+    try {
+      const r = await fetch('/api/fleet/plan', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ ai: aiEnabled }) });
+      const data = await r.json();
+      if (data.ok) { renderMd(fleetPlanOut, data.markdown + '\n\n_Guardado en ' + data.path + '_'); }
+      else { fleetPlanOut.textContent = data.message; }
+    } catch (e) { fleetPlanOut.textContent = 'No se pudo contactar con el backend.'; }
+    fleetPlanBtn.disabled = false;
+  });
 
   refresh();
   setInterval(refresh, 1000);

@@ -163,20 +163,23 @@ def _http_get(url: str, headers: dict, timeout: float) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def summarize(
-    profile: CardProfile,
+def complete(
+    messages: list[dict],
     *,
     config: LLMConfig | None = None,
     transport: Callable[[str, dict, dict, float], dict] | None = None,
+    max_chars: int = MAX_SUMMARY_CHARS,
 ) -> str:
-    """Devuelve el resumen redactado por el modelo o lanza `LLMError`."""
+    """Llamada genérica a la API de chat: devuelve el texto o lanza `LLMError`.
+
+    La comparten el resumen del informe y el plan de estrategia."""
     config = config or llm_config()
     if config is None:
-        raise LLMError("El resumen con IA no está configurado.")
+        raise LLMError("La IA no está configurada.")
     transport = transport or _http_transport
     payload = {
         "model": config.model,
-        "messages": build_messages(profile),
+        "messages": messages,
         "temperature": 0.3,
         "max_tokens": 500,
     }
@@ -201,4 +204,16 @@ def summarize(
         raise LLMError("Respuesta de la API con formato inesperado.") from exc
     if not isinstance(text, str) or not text.strip():
         raise LLMError("La API devolvió una respuesta vacía.")
-    return text.strip()[:MAX_SUMMARY_CHARS]
+    return text.strip()[:max_chars]
+
+
+def summarize(
+    profile: CardProfile,
+    *,
+    config: LLMConfig | None = None,
+    transport: Callable[[str, dict, dict, float], dict] | None = None,
+) -> str:
+    """Devuelve el resumen redactado por el modelo o lanza `LLMError`."""
+    if (config or llm_config()) is None:
+        raise LLMError("El resumen con IA no está configurado.")
+    return complete(build_messages(profile), config=config, transport=transport)
