@@ -196,6 +196,12 @@ class ACR122UDevice(NFCDevice):
                 "ACR122UDevice.connect() debe llamarse antes de hacer poll()."
             )
 
+    def transceive(self, apdu: bytes | list[int]) -> tuple[bytes, int, int]:
+        """Envía un APDU a la tarjeta (ISO 7816 sobre ISO 14443-4) y devuelve
+        (datos, SW1, SW2). Lo usa el inventario de DESFire (core/desfire.py)."""
+        data, sw1, sw2 = self._transmit(list(apdu))
+        return bytes(data), sw1, sw2
+
     def _transmit(self, apdu: list[int]):
         """transmit() con un reintento si la conexión quedó obsoleta
         (p.ej. la tarjeta se retiró y se volvió a poner)."""

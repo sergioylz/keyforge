@@ -224,3 +224,17 @@ def test_fleet_plan_after_stop(client, tmp_path, monkeypatch):
     assert "Claves reutilizadas en la flota" in data["markdown"]
     assert "Detalle por tarjeta" in data["markdown"]  # análisis local de cada tarjeta
     assert list(tmp_path.glob("plan-flota-*.md"))
+
+
+def test_analyze_desfire_from_gui(client, tmp_path, monkeypatch):
+    from keyforge.core.models import CardIdentity, CardType
+    from tests.test_desfire import FakeDesfire
+    from keyforge.web import app as appmod
+
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path))
+    reader = client.application.config["KEYFORGE_READER"]
+    monkeypatch.setattr(reader, "poll", lambda: CardIdentity(uid="04112233445566", card_type=CardType.ISO14443_4))
+    monkeypatch.setattr(reader, "transceive", FakeDesfire(), raising=False)
+    data = client.post("/api/analyze").get_json()
+    assert data["ok"] and "DESFire EV1" in data["message"]
+    assert "Inventario DESFire" in data["markdown"]

@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 
 from flask import Flask, jsonify, render_template, request
 
+from keyforge.core.models import CardType
+
 from keyforge.access import (
     AccessController,
     AlreadyAssignedError,
@@ -140,6 +142,7 @@ def create_app() -> Flask:
         reader = Proxmark3Device()
     else:
         reader = ACR122UDevice()
+    app.config["KEYFORGE_READER"] = reader  # para los tests
     reader_ok = False
     try:
         reader.connect()
@@ -373,6 +376,29 @@ def create_app() -> Flask:
         out.write_text(markdown, encoding="utf-8")
         return jsonify({"ok": True, "message": f"Informe guardado en {out}", "path": str(out), "markdown": markdown})
 
+    def _analyze_desfire(identity):
+        """Inventario DESFire sin claves (se llama con device_lock tomado)."""
+        from keyforge.core.analysis import level_for
+        from keyforge.core.desfire import DesfireError, inventory, render_markdown as desfire_md
+
+        transceive = getattr(reader, "transceive", None)
+        if transceive is None:
+            return jsonify({"ok": False, "message": "Este lector no puede enviar comandos DESFire."}), 400
+        reader.release_card()
+        try:
+            info = inventory(transceive, identity.uid)
+        except (DesfireError, RuntimeError) as exc:
+            return jsonify({"ok": False, "message": f"No responde como una DESFire: {exc}"}), 400
+        markdown = desfire_md(info, identity.uid)
+        out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"analisis-{identity.uid}.md"
+        out.write_text(markdown, encoding="utf-8")
+        return jsonify({
+            "ok": True, "score": info.score, "level": level_for(info.score), "markdown": markdown,
+            "message": f"{info.generation}: riesgo {info.score}/100 ({level_for(info.score)}). Guardado en {out}",
+        })
+
     @app.route("/api/analyze", methods=["POST"])
     def api_analyze():
         """Vuelca la tarjeta presente y analiza su configuración y contenido."""
@@ -382,8 +408,10 @@ def create_app() -> Flask:
             identity = reader.poll()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            if identity.card_type is CardType.ISO14443_4:
+                return _analyze_desfire(identity)
             if not identity.card_type.is_mifare_classic_family:
-                return jsonify({"ok": False, "message": "El análisis de sectores solo aplica a MIFARE Classic."}), 400
+                return jsonify({"ok": False, "message": f"{identity.card_type.label}: este análisis cubre MIFARE Classic y DESFire."}), 400
             reader.release_card()
             try:
                 dump = dump_card(reader, identity, total_sectors=16)

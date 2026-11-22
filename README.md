@@ -78,7 +78,7 @@ clave: la API de IA es opcional (ver más abajo).
 python -m keyforge.cli read                      # identifica la tarjeta y muestra su ficha
 python -m keyforge.cli read --report [--ai]      # además guarda reports/<uid>.md
 python -m keyforge.cli attack [--plan]           # recupera claves (diccionario) y, con --plan, plan de remediación
-python -m keyforge.cli analyze                   # bits de acceso, contenido y riesgo 0-100 de una tarjeta Classic
+python -m keyforge.cli analyze                   # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario sin claves
 python -m keyforge.cli clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
 python -m keyforge.cli randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
 python -m keyforge.cli fleet-audit --cards 10 [--plan]  # claves reutilizadas entre tarjetas y plan con IA

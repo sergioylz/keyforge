@@ -232,8 +232,9 @@ def randomize(new_uid: bool, sectors: int, yes: bool) -> None:
 @cli.command()
 @click.option("--sectors", default=16, type=int, help="Sectores a analizar (16 en 1K)")
 def analyze(sectors: int) -> None:
-    """Analiza la seguridad de una tarjeta MIFARE Classic: bits de acceso de
-    cada sector, contenido (MAD, NDEF, monederos) y riesgo de 0 a 100.
+    """Analiza la seguridad de una tarjeta: en MIFARE Classic, bits de acceso
+    de cada sector, contenido (MAD, NDEF, monederos) y riesgo de 0 a 100; en
+    DESFire, inventario sin claves (generación, configuración, aplicaciones).
 
     Guarda el análisis en reports/analisis-<uid>.md."""
     import os
@@ -248,19 +249,39 @@ def analyze(sectors: int) -> None:
         if identity is None:
             click.echo("No se detectó ninguna tarjeta.")
             return
+        from keyforge.core.models import CardType
+
+        if identity.card_type is CardType.ISO14443_4 and hasattr(device, "transceive"):
+            from keyforge.core.desfire import DesfireError, inventory, render_markdown as desfire_md
+
+            click.echo(f"Tarjeta {identity.uid} con APDU: inventario DESFire (sin claves)...")
+            device.release_card()
+            try:
+                info = inventory(device.transceive, identity.uid)
+            except (DesfireError, RuntimeError) as exc:
+                click.echo(f"No responde como una DESFire: {exc}")
+                return
+            markdown = desfire_md(info, identity.uid)
+            _save_analysis(identity.uid, markdown)
+            return
         if not identity.card_type.is_mifare_classic_family:
-            click.echo(f"{identity.card_type.label}: el análisis de sectores solo aplica a MIFARE Classic.")
+            click.echo(f"{identity.card_type.label}: este análisis cubre MIFARE Classic y DESFire.")
             return
         click.echo(f"Tarjeta {identity.uid}. Leyendo sectores (no la retires)...")
         if hasattr(device, "release_card"):
             device.release_card()
         dump = dump_card(device, identity, total_sectors=sectors)
-    analysis = analyze_card(dump)
-    markdown = analysis_md(analysis)
+    _save_analysis(identity.uid, analysis_md(analyze_card(dump)))
+
+
+def _save_analysis(uid: str, markdown: str) -> None:
+    import os
+    from pathlib import Path
+
     click.echo(markdown)
     out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"analisis-{identity.uid}.md"
+    out = out_dir / f"analisis-{uid}.md"
     out.write_text(markdown, encoding="utf-8")
     click.echo(f"Análisis guardado en {out}")
 
