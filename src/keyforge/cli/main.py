@@ -120,7 +120,12 @@ def attack(sectors: int, show_plan: bool) -> None:
         if not identity.card_type.is_mifare_classic_family:
             click.echo("Esta tarjeta no es MIFARE Classic: el ataque de claves no aplica.")
             return
-        dump = attack_card(device, identity, total_sectors=sectors)
+        if show_plan:
+            from keyforge.clone import dump_card
+
+            dump = dump_card(device, identity, total_sectors=sectors)
+        else:
+            dump = attack_card(device, identity, total_sectors=sectors)
 
         recovered = sum(1 for s in dump.sectors if s.complete)
         click.echo(f"Sectores con clave recuperada: {recovered}/{sectors}")
@@ -224,6 +229,42 @@ def randomize(new_uid: bool, sectors: int, yes: bool) -> None:
         click.echo("Tarjeta reiniciada." if report.ok else "Reinicio con errores.")
 
 
+@cli.command()
+@click.option("--sectors", default=16, type=int, help="Sectores a analizar (16 en 1K)")
+def analyze(sectors: int) -> None:
+    """Analiza la seguridad de una tarjeta MIFARE Classic: bits de acceso de
+    cada sector, contenido (MAD, NDEF, monederos) y riesgo de 0 a 100.
+
+    Guarda el análisis en reports/analisis-<uid>.md."""
+    import os
+    from pathlib import Path
+
+    from keyforge.clone import dump_card
+    from keyforge.core.analysis import analyze_card, render_markdown as analysis_md
+
+    with open_device() as device:
+        click.echo("Acerca una tarjeta al lector...")
+        identity = _wait_for_card(device)
+        if identity is None:
+            click.echo("No se detectó ninguna tarjeta.")
+            return
+        if not identity.card_type.is_mifare_classic_family:
+            click.echo(f"{identity.card_type.label}: el análisis de sectores solo aplica a MIFARE Classic.")
+            return
+        click.echo(f"Tarjeta {identity.uid}. Leyendo sectores (no la retires)...")
+        if hasattr(device, "release_card"):
+            device.release_card()
+        dump = dump_card(device, identity, total_sectors=sectors)
+    analysis = analyze_card(dump)
+    markdown = analysis_md(analysis)
+    click.echo(markdown)
+    out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"analisis-{identity.uid}.md"
+    out.write_text(markdown, encoding="utf-8")
+    click.echo(f"Análisis guardado en {out}")
+
+
 @cli.command("llm-models")
 def llm_models() -> None:
     """Lista los modelos que ofrece la API de IA con tu clave (KEYFORGE_LLM_API_KEY)."""
@@ -276,7 +317,12 @@ def fleet_audit(cards: int, sectors: int, show_plan: bool) -> None:
                 identity = device.poll()
 
             click.echo(f"  UID {identity.uid} detectada, auditando...")
-            dumps.append(attack_card(device, identity, total_sectors=sectors))
+            if show_plan:
+                from keyforge.clone import dump_card
+
+                dumps.append(dump_card(device, identity, total_sectors=sectors))
+            else:
+                dumps.append(attack_card(device, identity, total_sectors=sectors))
 
             if i < cards - 1:
                 click.echo("  Retira la tarjeta antes de acercar la siguiente.")

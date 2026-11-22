@@ -68,3 +68,18 @@ def test_plan_survives_api_failure():
     result = plan([dump("aa", [FF])], config=CFG, transport=transport)
     assert result.ai_plan is None and "No se pudo contactar" in result.ai_error
     assert "Plan con IA no disponible" in render_markdown(result)
+
+
+def test_wallet_and_ndef_content_never_reach_the_model():
+    from tests.test_analysis import FACTORY_TRAILER, value_block
+
+    identity = CardIdentity(uid="dd", card_type=CardType.MIFARE_CLASSIC_1K)
+    d = CardDump(identity=identity, sectors=[SectorKeys(1, key_a=FF)],
+                 raw_blocks={4: value_block(1234), 5: bytes(16), 6: bytes(16), 7: FACTORY_TRAILER})
+    facts = collect_facts([d])
+    assert facts.wallets == 1 and facts.insecure_wallets == 1
+    found = findings(facts)
+    assert found[0].title in {"Claves de fábrica en uso", "Monedero modificable con cualquier clave"}
+    assert any(f.title == "Monedero modificable con cualquier clave" for f in found)
+    text = json.dumps(build_messages(facts, found), ensure_ascii=False)
+    assert "1234" not in text and "dd" not in text.replace("datos", "")

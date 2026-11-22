@@ -222,5 +222,5 @@ def test_fleet_plan_after_stop(client, tmp_path, monkeypatch):
     data = client.post("/api/fleet/plan", json={"ai": False}).get_json()
     assert data["ok"]
     assert "Claves reutilizadas en la flota" in data["markdown"]
-    assert "aaaa" not in data["markdown"]  # el plan no lleva UID
+    assert "Detalle por tarjeta" in data["markdown"]  # análisis local de cada tarjeta
     assert list(tmp_path.glob("plan-flota-*.md"))

@@ -94,8 +94,16 @@ FACTORY_KEY = b"\xff" * 6
 
 def _fleet_dict(dumps: list[CardDump], active: bool = False, busy: bool = False, last: dict | None = None) -> dict:
     """Resumen de la flota para la GUI: tarjetas auditadas y claves repetidas."""
+    from keyforge.core.analysis import analyze_card, fleet_score
+
     result = audit_fleet(list(dumps))
+    analyses = [analyze_card(d) for d in dumps]
+    score = fleet_score(analyses, len(result.reused_keys))
+    from keyforge.core.analysis import level_for
+
     return {
+        "score": score,
+        "level": level_for(score),
         "active": active,
         "busy": busy,
         "last": last,
@@ -104,8 +112,10 @@ def _fleet_dict(dumps: list[CardDump], active: bool = False, busy: bool = False,
                 "uid": d.identity.uid,
                 "recovered": sum(1 for sk in d.sectors if sk.complete),
                 "sectors": len(d.sectors),
+                "score": an.score,
+                "level": an.level,
             }
-            for d in dumps
+            for d, an in zip(dumps, analyses)
         ],
         "reused": [
             {"key": key.hex(), "factory": key == FACTORY_KEY, "uids": uids}
@@ -181,7 +191,9 @@ def create_app() -> Flask:
                 return
             state.fleet_busy = True
         try:
-            dump = attack_card(reader, identity, total_sectors=16)
+            # dump_card también lee los bloques: el análisis de bits de
+            # acceso y de contenido los necesita.
+            dump = dump_card(reader, identity, total_sectors=16)
         except Exception as exc:  # noqa: BLE001
             with state.lock:
                 state.fleet_busy = False
@@ -360,6 +372,33 @@ def create_app() -> Flask:
         out = out_dir / f"{identity.uid}.md"
         out.write_text(markdown, encoding="utf-8")
         return jsonify({"ok": True, "message": f"Informe guardado en {out}", "path": str(out), "markdown": markdown})
+
+    @app.route("/api/analyze", methods=["POST"])
+    def api_analyze():
+        """Vuelca la tarjeta presente y analiza su configuración y contenido."""
+        from keyforge.core.analysis import analyze_card, render_markdown as analysis_md
+
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            if not identity.card_type.is_mifare_classic_family:
+                return jsonify({"ok": False, "message": "El análisis de sectores solo aplica a MIFARE Classic."}), 400
+            reader.release_card()
+            try:
+                dump = dump_card(reader, identity, total_sectors=16)
+            except Exception as exc:  # noqa: BLE001
+                return jsonify({"ok": False, "message": f"Error leyendo la tarjeta: {exc}"}), 500
+        analysis = analyze_card(dump)
+        markdown = analysis_md(analysis)
+        out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"analisis-{identity.uid}.md"
+        out.write_text(markdown, encoding="utf-8")
+        return jsonify({
+            "ok": True, "score": analysis.score, "level": analysis.level,
+            "markdown": markdown, "message": f"Riesgo {analysis.score}/100 ({analysis.level}). Guardado en {out}",
+        })
 
     @app.route("/api/randomize", methods=["POST"])
     def api_randomize():

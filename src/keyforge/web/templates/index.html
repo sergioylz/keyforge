@@ -255,6 +255,7 @@
   .md { background: #000; border: 1px solid var(--panel-border); padding: 12px 14px; margin-top: 8px;
         font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
   .md h1 { font-size: 15px; color: var(--accent); margin: 0 0 8px; }
+  .md h3 { font-size: 12px; color: var(--accent); margin: 10px 0 4px; }
   .md h2::before, .md h2::after { content: none; }
   .md h2 { position: static; transform: none; background: none; border: 0; padding: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--warn); margin: 14px 0 4px; }
   .md p { margin: 6px 0; }
@@ -357,6 +358,7 @@
       <div class="side-content" id="ficha-content" hidden>
         <div id="ficha-body"></div>
         <button type="button" id="report-btn">Guardar informe</button>
+        <button type="button" id="analyze-btn">Analizar seguridad</button>
         <p id="report-msg" class="side-msg"></p>
         <div id="report-out" class="md" style="display:none;"></div>
       </div>
@@ -588,7 +590,7 @@
     fleetList.textContent = '';
     f.cards.forEach(c => {
       const li = document.createElement('li');
-      li.textContent = '> ' + c.uid + ' — ' + c.recovered + '/' + c.sectors + ' sectores con clave';
+      li.textContent = '> ' + c.uid + ' — ' + c.recovered + '/' + c.sectors + ' sectores con clave — riesgo ' + c.score + '/100 (' + c.level + ')';
       fleetList.appendChild(li);
     });
     let text = null, cls = 'ok';
@@ -598,11 +600,11 @@
       cls = (f.last && !f.last.ok && !f.busy) ? 'bad' : 'ok';
     } else if (f.cards.length >= 2) {
       if (f.reused.length) {
-        text = 'Resumen: claves reutilizadas entre tarjetas: ' + f.reused.map(r =>
+        text = 'Riesgo de la flota: ' + f.score + '/100 (' + f.level + '). Claves reutilizadas entre tarjetas: ' + f.reused.map(r =>
           r.key + (r.factory ? ' (clave de fábrica)' : '') + ' en ' + r.uids.length + ' de ' + f.cards.length).join('; ') + '.';
         cls = 'bad';
       } else {
-        text = 'Resumen: sin reutilización de claves entre las ' + f.cards.length + ' tarjetas.';
+        text = 'Riesgo de la flota: ' + f.score + '/100 (' + f.level + '). Sin reutilización de claves entre las ' + f.cards.length + ' tarjetas.';
       }
     } else if (f.cards.length === 1) {
       text = 'Resumen: solo se auditó una tarjeta; hacen falta al menos dos para comparar.';
@@ -631,6 +633,23 @@
 
   refresh();
   setInterval(refresh, 1000);
+document.getElementById('analyze-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('analyze-btn');
+  const msg = document.getElementById('report-msg');
+  const out = document.getElementById('report-out');
+  btn.disabled = true;
+  msg.textContent = 'Leyendo la tarjeta y analizando… no la retires.';
+  try {
+    const r = await fetch('/api/analyze', { method: 'POST' });
+    const data = await r.json();
+    msg.textContent = data.message;
+    if (data.ok) { renderMd(out, data.markdown); out.style.display = 'block'; }
+    else { out.style.display = 'none'; }
+  } catch (e) {
+    msg.textContent = 'No se pudo analizar la tarjeta.';
+  }
+  btn.disabled = false;
+});
 document.getElementById('report-btn').addEventListener('click', async () => {
   const msg = document.getElementById('report-msg');
   const out = document.getElementById('report-out');
@@ -672,7 +691,8 @@ function renderMd(container, md) {
     ul = null;
     if (!line.trim()) return;
     let el;
-    if (line.startsWith('## ')) { el = document.createElement('h2'); mdInline(el, line.slice(3)); }
+    if (line.startsWith('### ')) { el = document.createElement('h3'); mdInline(el, line.slice(4)); }
+    else if (line.startsWith('## ')) { el = document.createElement('h2'); mdInline(el, line.slice(3)); }
     else if (line.startsWith('# ')) { el = document.createElement('h1'); mdInline(el, line.slice(2)); }
     else { el = document.createElement('p'); mdInline(el, line.replace(/ +$/, '')); }
     container.appendChild(el);

@@ -25,6 +25,8 @@ from typing import Callable
 
 from keyforge.ai.report import LLMConfig, LLMError, complete, llm_config
 from keyforge.attacks.known_keys import KNOWN_KEYS
+from keyforge.core.analysis import CardAnalysis, analyze_card, fleet_score, level_for
+from keyforge.core.analysis import render_markdown as card_markdown
 from keyforge.core.models import CardDump
 from keyforge.fleet.audit import audit_fleet
 
@@ -58,6 +60,14 @@ class AuditFacts:
     reused_factory_key: bool
     max_cards_sharing_a_key: int
     magic_cards: int
+    risk_score: int = 0
+    sectors_transport_config: int = 0
+    sectors_key_b_readable: int = 0
+    sectors_open_blocks: int = 0
+    sectors_invalid_bits: int = 0
+    insecure_wallets: int = 0
+    wallets: int = 0
+    ndef_cards: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -74,6 +84,15 @@ class AuditFacts:
             "la_clave_de_fabrica_esta_compartida": self.reused_factory_key,
             "maximo_de_tarjetas_que_comparten_una_clave": self.max_cards_sharing_a_key,
             "tarjetas_con_uid_regrabable": self.magic_cards,
+            "riesgo_0_100": self.risk_score,
+            "nivel_de_riesgo": level_for(self.risk_score),
+            "sectores_con_permisos_de_fabrica": self.sectors_transport_config,
+            "sectores_con_clave_b_legible": self.sectors_key_b_readable,
+            "sectores_con_bloques_escribibles_con_cualquier_clave": self.sectors_open_blocks,
+            "sectores_con_bits_de_acceso_invalidos": self.sectors_invalid_bits,
+            "monederos_detectados": self.wallets,
+            "monederos_modificables_con_cualquier_clave": self.insecure_wallets,
+            "tarjetas_con_datos_ndef": self.ndef_cards,
         }
 
 
@@ -92,12 +111,13 @@ class StrategyResult:
     ai_plan: str | None = None
     ai_error: str | None = None
     notes: list[str] = field(default_factory=list)
+    analyses: list[CardAnalysis] = field(default_factory=list)
 
 
 _ORDER = {"alta": 0, "media": 1, "informativa": 2}
 
 
-def collect_facts(dumps: list[CardDump]) -> AuditFacts:
+def collect_facts(dumps: list[CardDump], analyses: list[CardAnalysis] | None = None) -> AuditFacts:
     types: dict[str, int] = {}
     total = opened = factory = public = other = fully_open = magic = 0
     for dump in dumps:
@@ -122,6 +142,11 @@ def collect_facts(dumps: list[CardDump]) -> AuditFacts:
         if dump.sectors and card_open == len(dump.sectors):
             fully_open += 1
     reuse = audit_fleet(list(dumps)).reused_keys if len(dumps) > 1 else {}
+    analyses = analyses if analyses is not None else [analyze_card(d) for d in dumps]
+    counts = {"transporte": 0, "clave_b_legible": 0, "bloques_abiertos": 0, "bits_invalidos": 0, "monedero_inseguro": 0}
+    for an in analyses:
+        for k, v in an.issue_counts().items():
+            counts[k] += v
     return AuditFacts(
         cards=len(dumps),
         card_types=types,
@@ -135,6 +160,14 @@ def collect_facts(dumps: list[CardDump]) -> AuditFacts:
         reused_factory_key=FACTORY_KEY in reuse,
         max_cards_sharing_a_key=max((len(u) for u in reuse.values()), default=0),
         magic_cards=magic,
+        risk_score=fleet_score(analyses, len(reuse)),
+        sectors_transport_config=counts["transporte"],
+        sectors_key_b_readable=counts["clave_b_legible"],
+        sectors_open_blocks=counts["bloques_abiertos"],
+        sectors_invalid_bits=counts["bits_invalidos"],
+        insecure_wallets=counts["monedero_inseguro"],
+        wallets=sum(len(an.content.value_blocks) for an in analyses),
+        ndef_cards=sum(1 for an in analyses if an.content.ndef),
     )
 
 
@@ -174,6 +207,41 @@ def findings(facts: AuditFacts) -> list[Finding]:
             "Tarjetas completamente legibles",
             f"En {facts.cards_fully_open} de {facts.cards} tarjetas se recuperaron las claves de todos los sectores.",
             "Tratar esas tarjetas como copiables: no basar el acceso solo en sus datos.",
+        ))
+    if facts.insecure_wallets:
+        out.append(Finding(
+            "alta",
+            "Monedero modificable con cualquier clave",
+            f"{facts.insecure_wallets} bloques con formato de saldo se pueden incrementar o reescribir con cualquiera de las dos claves.",
+            "Configurar los bits de acceso para que solo la clave B (de la máquina de recarga) pueda incrementar, y validar el saldo en el servidor.",
+        ))
+    if facts.sectors_transport_config:
+        out.append(Finding(
+            "alta",
+            "Permisos de fábrica en los sectores",
+            f"{facts.sectors_transport_config} sectores mantienen la configuración de transporte: con la clave A se pueden cambiar claves y permisos.",
+            "Fijar bits de acceso de producción: la clave A solo lee y la clave B administra.",
+        ))
+    if facts.sectors_invalid_bits:
+        out.append(Finding(
+            "alta",
+            "Bits de acceso inconsistentes",
+            f"{facts.sectors_invalid_bits} sectores tienen bits de acceso incoherentes y pueden haber quedado bloqueados.",
+            "Revisar el proceso de personalización de las tarjetas.",
+        ))
+    if facts.sectors_key_b_readable:
+        out.append(Finding(
+            "media",
+            "Clave B legible",
+            f"En {facts.sectors_key_b_readable} sectores la clave B se puede leer con la clave A, así que no funciona como segunda clave.",
+            "Cambiar los bits de acceso para que la clave B no sea legible.",
+        ))
+    if facts.sectors_open_blocks:
+        out.append(Finding(
+            "media",
+            "Bloques escribibles con cualquier clave",
+            f"{facts.sectors_open_blocks} sectores tienen bloques de datos que cualquiera de las dos claves puede reescribir.",
+            "Restringir la escritura a la clave B.",
         ))
     if facts.magic_cards:
         out.append(Finding(
@@ -218,8 +286,9 @@ def plan(
     config: LLMConfig | None = None,
     transport: Callable[[str, dict, dict, float], dict] | None = None,
 ) -> StrategyResult:
-    facts = collect_facts(dumps)
-    result = StrategyResult(facts=facts, findings=findings(facts))
+    analyses = [analyze_card(d) for d in dumps]
+    facts = collect_facts(dumps, analyses)
+    result = StrategyResult(facts=facts, findings=findings(facts), analyses=analyses)
     if facts.cards == 1:
         result.notes.append("Con una sola tarjeta no se puede valorar la reutilización de claves en la flota.")
     if not use_ai:
@@ -240,6 +309,8 @@ def render_markdown(result: StrategyResult) -> str:
     f = result.facts
     out = [
         "# Plan de auditoría y remediación",
+        "",
+        f"**Riesgo: {f.risk_score}/100 ({level_for(f.risk_score)})**",
         "",
         f"- **Tarjetas auditadas:** {f.cards}",
         f"- **Tipos:** {', '.join(f'{k} ({v})' for k, v in f.card_types.items()) or 'n/d'}",
@@ -268,4 +339,9 @@ def render_markdown(result: StrategyResult) -> str:
         ]
     elif result.ai_error:
         out += [f"_Plan con IA no disponible: {result.ai_error}_", ""]
+    analysed = [a for a in result.analyses if a.access or a.content.data_blocks or a.content.value_blocks]
+    if analysed:
+        out += ["# Detalle por tarjeta", ""]
+        for an in analysed:
+            out += [card_markdown(an), ""]
     return "\n".join(out)
