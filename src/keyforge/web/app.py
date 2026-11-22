@@ -379,7 +379,7 @@ def create_app() -> Flask:
     def _analyze_desfire(identity):
         """Inventario DESFire sin claves (se llama con device_lock tomado)."""
         from keyforge.core.analysis import level_for
-        from keyforge.core.desfire import DesfireError, inventory, render_markdown as desfire_md
+        from keyforge.core.desfire import NOT_DESFIRE_MESSAGE, DesfireError, inventory, render_markdown as desfire_md
 
         transceive = getattr(reader, "transceive", None)
         if transceive is None:
@@ -387,8 +387,10 @@ def create_app() -> Flask:
         reader.release_card()
         try:
             info = inventory(transceive, identity.uid)
-        except (DesfireError, RuntimeError) as exc:
-            return jsonify({"ok": False, "message": f"No responde como una DESFire: {exc}"}), 400
+        except DesfireError:
+            return jsonify({"ok": False, "message": NOT_DESFIRE_MESSAGE}), 400
+        except RuntimeError as exc:
+            return jsonify({"ok": False, "message": f"Error hablando con la tarjeta: {exc}"}), 400
         markdown = desfire_md(info, identity.uid)
         out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
         out_dir.mkdir(parents=True, exist_ok=True)

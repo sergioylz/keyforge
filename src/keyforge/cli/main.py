@@ -252,14 +252,17 @@ def analyze(sectors: int) -> None:
         from keyforge.core.models import CardType
 
         if identity.card_type is CardType.ISO14443_4 and hasattr(device, "transceive"):
-            from keyforge.core.desfire import DesfireError, inventory, render_markdown as desfire_md
+            from keyforge.core.desfire import NOT_DESFIRE_MESSAGE, DesfireError, inventory, render_markdown as desfire_md
 
             click.echo(f"Tarjeta {identity.uid} con APDU: inventario DESFire (sin claves)...")
             device.release_card()
             try:
                 info = inventory(device.transceive, identity.uid)
-            except (DesfireError, RuntimeError) as exc:
-                click.echo(f"No responde como una DESFire: {exc}")
+            except DesfireError:
+                click.echo(NOT_DESFIRE_MESSAGE)
+                return
+            except RuntimeError as exc:
+                click.echo(f"Error hablando con la tarjeta: {exc}")
                 return
             markdown = desfire_md(info, identity.uid)
             _save_analysis(identity.uid, markdown)

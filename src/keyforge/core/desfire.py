@@ -46,6 +46,13 @@ class DesfireError(Exception):
     """La tarjeta no respondió como una DESFire."""
 
 
+NOT_DESFIRE_MESSAGE = (
+    "La tarjeta habla ISO 14443-4 pero no es una DESFire: probablemente es una "
+    "tarjeta de pago (EMV) o de identificación. KeyForge no las analiza a "
+    "propósito, porque contienen datos personales o financieros."
+)
+
+
 def _command(transceive: Transceive, ins: int, data: bytes = b"") -> tuple[bytes, int]:
     """Comando nativo envuelto en ISO 7816; sigue las tramas 0xAF. Devuelve
     (datos, estado) con estado = SW2 cuando SW1 es 0x91."""

@@ -238,3 +238,15 @@ def test_analyze_desfire_from_gui(client, tmp_path, monkeypatch):
     data = client.post("/api/analyze").get_json()
     assert data["ok"] and "DESFire EV1" in data["message"]
     assert "Inventario DESFire" in data["markdown"]
+
+
+def test_payment_card_is_not_analysed(client, tmp_path, monkeypatch):
+    from keyforge.core.models import CardIdentity, CardType
+
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path))
+    reader = client.application.config["KEYFORGE_READER"]
+    monkeypatch.setattr(reader, "poll", lambda: CardIdentity(uid="08aabbcc", card_type=CardType.ISO14443_4))
+    monkeypatch.setattr(reader, "transceive", lambda apdu: (b"", 0x6E, 0x00), raising=False)
+    data = client.post("/api/analyze").get_json()
+    assert not data["ok"] and "tarjeta de pago" in data["message"]
+    assert not list(tmp_path.glob("*.md"))  # no se guarda nada de una tarjeta de pago
