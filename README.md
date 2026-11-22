@@ -49,7 +49,8 @@ ataque no depende del lector concreto y se podrá añadir una Proxmark3.
 
 ## Hardware
 
-- Lector **ACS ACR122U** (USB, driver CCID normal).
+- Lector **ACS ACR122U** (USB, driver CCID normal), o
+- **Proxmark3** (Easy u otra) con el cliente **Iceman**, que se instala aparte y KeyForge ejecuta como programa externo (no se incluye en este repositorio, que así no queda ligado a su licencia GPL-3.0). Con la Proxmark3 KeyForge ve también tarjetas de 125 kHz.
 - Tarjetas MIFARE Classic 1K de prueba y tarjetas magic CUID (bloque 0 regrabable) como destino de clonado.
 - Opcional, para la cerradura: Arduino + módulo relé 5 V + cerradura 12 V ([`hardware/README.md`](hardware/README.md)).
 
@@ -82,7 +83,12 @@ python -m keyforge.cli randomize [--uid]         # deja una tarjeta de PRUEBAS c
 python -m keyforge.cli fleet-audit --cards 10    # claves reutilizadas entre tarjetas
 python -m keyforge.cli llm-models                # lista los modelos de tu API de IA
 python -m keyforge.cli gui                       # GUI en http://127.0.0.1:5000
+python -m keyforge.cli --device pm3 read         # cualquier comando con la Proxmark3
 ```
+
+Para usar la Proxmark3, instala el cliente Iceman, comprueba que conecta y
+pon en tu `.env` `KEYFORGE_PM3_PATH` (ruta al ejecutable) y `KEYFORGE_PM3_PORT`
+(por ejemplo `COM5`). `KEYFORGE_DEVICE=pm3` la deja como lector por defecto.
 
 Cada comando admite `--help`.
 

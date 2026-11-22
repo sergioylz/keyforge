@@ -177,6 +177,85 @@ _PROFILES: dict[CardType, CardProfile] = {
     ),
 }
 
+_LF_ID_ONLY_VULNS = (
+    Vulnerability(
+        "Sin autenticación ni cifrado",
+        "La tarjeta emite siempre el mismo identificador en claro; cualquier lector "
+        "de 125 kHz cercano lo puede leer.",
+        "alta",
+    ),
+    Vulnerability(
+        "Copia trivial del identificador",
+        "El identificador se puede grabar en una tarjeta regrabable (por ejemplo "
+        "T5577), y el lector no distingue la copia del original.",
+        "alta",
+    ),
+)
+
+_LF_RECS = (
+    "No usar tarjetas de 125 kHz solo-identificador para zonas sensibles.",
+    "Migrar a tarjetas de 13,56 MHz con autenticación criptográfica moderna "
+    "(por ejemplo DESFire EV2/EV3) y diversificación de claves.",
+    "Si no se puede migrar a corto plazo, combinar la tarjeta con un segundo factor "
+    "(PIN o biometría) y registrar los accesos para detectar anomalías.",
+)
+
+_LF_PROFILES: dict[CardType, CardProfile] = {
+    CardType.EM4100: CardProfile(
+        name="EM4100 / EM410x",
+        summary="Tarjeta de proximidad de 125 kHz de solo lectura que transmite un "
+        "identificador fijo de 40 bits.",
+        typical_use="Control de acceso de edificios, garajes y fichaje.",
+        memory="Solo el identificador (64 bits con cabecera y paridad).",
+        security_level="Muy baja: el identificador es la única credencial.",
+        vulnerabilities=_LF_ID_ONLY_VULNS,
+        recommendations=_LF_RECS,
+    ),
+    CardType.HID_PROX: CardProfile(
+        name="HID Prox",
+        summary="Tarjeta de proximidad de 125 kHz que transmite un número de "
+        "instalación y de tarjeta en claro.",
+        typical_use="Control de acceso corporativo, sobre todo en instalaciones antiguas.",
+        memory="Solo el identificador codificado.",
+        security_level="Muy baja: sin autenticación entre tarjeta y lector.",
+        vulnerabilities=_LF_ID_ONLY_VULNS,
+        recommendations=_LF_RECS,
+    ),
+    CardType.T5577: CardProfile(
+        name="T5577 (regrabable)",
+        summary="Chip de 125 kHz configurable que puede comportarse como otros "
+        "formatos de proximidad. Es el destino habitual de las copias.",
+        typical_use="Duplicados de llaveros de proximidad y pruebas de laboratorio.",
+        memory="Unos 330 bits en bloques configurables.",
+        security_level="No es una credencial segura: su función es imitar otras.",
+        vulnerabilities=(
+            Vulnerability(
+                "Puede imitar otras tarjetas",
+                "Encontrar una T5577 en un sistema que espera EM4100 o HID suele "
+                "indicar que se está usando una copia.",
+                "informativa",
+            ),
+            Vulnerability(
+                "Contraseña opcional débil",
+                "Admite una contraseña de 32 bits que muchas veces no se activa.",
+                "media",
+            ),
+        ),
+        recommendations=(
+            "En una auditoría, tratar la presencia de T5577 como un posible duplicado.",
+            "Si se usan en pruebas, activar la contraseña y etiquetarlas como copias.",
+        ),
+    ),
+    CardType.LF_UNKNOWN: CardProfile(
+        name="Baja frecuencia no identificada",
+        summary="Tarjeta de 125 kHz cuyo formato concreto no se ha reconocido.",
+        typical_use="Probablemente control de acceso de proximidad.",
+        memory="Desconocida.",
+        security_level="Probablemente baja, como la mayoría de tarjetas de 125 kHz.",
+        recommendations=_LF_RECS,
+    ),
+}
+
 _UNKNOWN = CardProfile(
     name="Tarjeta no identificada",
     summary="KeyForge no reconoce este tipo de tarjeta con la información disponible.",
@@ -191,7 +270,7 @@ _UNKNOWN = CardProfile(
 
 
 def profile_for(card_type: CardType) -> CardProfile:
-    return _PROFILES.get(card_type, _UNKNOWN)
+    return _PROFILES.get(card_type) or _LF_PROFILES.get(card_type) or _UNKNOWN
 
 
 def render_text(identity: CardIdentity) -> str:
@@ -200,6 +279,7 @@ def render_text(identity: CardIdentity) -> str:
     lines = [
         f"=== Ficha: {p.name} ===",
         f"UID: {identity.uid}",
+        *( [f"Magic: {identity.magic}"] if identity.magic else [] ),
         f"Resumen: {p.summary}",
         f"Uso habitual: {p.typical_use}",
         f"Memoria: {p.memory}",

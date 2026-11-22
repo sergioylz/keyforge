@@ -1,0 +1,8 @@
+[usb] pm3 --> hf search
+[=] Checking for known tags...
+[+]  UID: 04 11 22 33 44 55 66 
+[+] ATQA: 00 44
+[+]  SAK: 00 [2]
+[+] MANUFACTURER: NXP Semiconductors Germany
+[+] TYPE: NTAG 215 504bytes (NT2H1511G0DU)
+[+] Valid ISO 14443-A tag found

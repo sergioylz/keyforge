@@ -1,0 +1,3 @@
+[usb] pm3 --> hf search
+[=] Checking for known tags...
+[-] No known/supported 13.56 MHz tags found

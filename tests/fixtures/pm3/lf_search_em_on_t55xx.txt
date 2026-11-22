@@ -1,0 +1,10 @@
+[usb] pm3 --> lf search
+[=] NOTE: some demods output possible binary
+[=] if it finds something that looks like a tag
+[+] EM 410x ID 0F00ABCDEF
+[+] EM410x ( RF/64 )
+[=] -------- Possible de-scramble patterns ---------
+[+] Valid EM410x ID found!
+
+[+] Chipset detection: T55xx
+[?] Hint: try `lf t55xx` commands

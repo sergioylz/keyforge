@@ -21,6 +21,11 @@ class CardType(str, Enum):
     MIFARE_MINI = "mifare_mini"
     MIFARE_ULTRALIGHT = "mifare_ultralight"  # incluye familia NTAG/Ultralight C (mismo nombre PC/SC)
     ISO14443_4 = "iso14443_4"  # tarjeta con APDU ISO 7816 (p. ej. DESFire, tarjetas bancarias/ID)
+    # Baja frecuencia (125 kHz): solo las ve la Proxmark3, no el ACR122U
+    EM4100 = "em4100"
+    T5577 = "t5577"
+    HID_PROX = "hid_prox"
+    LF_UNKNOWN = "lf_unknown"
     UNKNOWN = "unknown"
 
     @property
@@ -33,6 +38,10 @@ class CardType(str, Enum):
         )
 
     @property
+    def is_low_frequency(self) -> bool:
+        return self in (CardType.EM4100, CardType.T5577, CardType.HID_PROX, CardType.LF_UNKNOWN)
+
+    @property
     def label(self) -> str:
         return _CARD_TYPE_LABELS[self]
 
@@ -43,6 +52,10 @@ _CARD_TYPE_LABELS = {
     CardType.MIFARE_MINI: "MIFARE Mini",
     CardType.MIFARE_ULTRALIGHT: "MIFARE Ultralight / NTAG",
     CardType.ISO14443_4: "ISO 14443-4 (DESFire u otra tarjeta con APDU)",
+    CardType.EM4100: "EM4100 / EM410x (125 kHz)",
+    CardType.T5577: "T5577 (125 kHz, regrabable)",
+    CardType.HID_PROX: "HID Prox (125 kHz)",
+    CardType.LF_UNKNOWN: "Baja frecuencia no identificada (125 kHz)",
     CardType.UNKNOWN: "Desconocida",
 }
 
@@ -57,6 +70,7 @@ class CardIdentity:
     sak: str | None = None
     atr: str | None = None  # ATR sintetizado por el lector PC/SC (hex)
     card_type: CardType = CardType.UNKNOWN
+    magic: str | None = None  # p. ej. "Gen 1a" o "Gen 2 / CUID" (solo lo detecta la Proxmark3)
 
 
 @dataclass

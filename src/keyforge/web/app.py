@@ -119,7 +119,14 @@ def create_app() -> Flask:
     lock_io = threading.Lock()  # serializa los comandos al Arduino
 
     # --- Lector: una única conexión durante toda la vida de la app ---
-    reader = ACR122UDevice()
+    from keyforge.devices.factory import device_name
+
+    if device_name() == "pm3":
+        from keyforge.devices.proxmark3 import Proxmark3Device
+
+        reader = Proxmark3Device()
+    else:
+        reader = ACR122UDevice()
     reader_ok = False
     try:
         reader.connect()

@@ -19,7 +19,7 @@ import click
 
 from keyforge.attacks.orchestrator import attack_card
 from keyforge.core.cardinfo import render_markdown, render_text
-from keyforge.devices.acr122u import ACR122UDevice
+from keyforge.devices.factory import DEVICES, open_device
 from keyforge.fleet.audit import audit_fleet
 
 # Tiempo entre intentos de poll() mientras se espera a que se acerque
@@ -29,8 +29,21 @@ _POLL_RETRY_SECONDS = 0.3
 
 
 @click.group()
-def cli() -> None:
-    """KeyForge — auditoría y clonado de tarjetas MIFARE Classic."""
+@click.option(
+    "--device",
+    type=click.Choice(DEVICES),
+    default=None,
+    help="Lector a usar: acr122u (por defecto) o pm3 (Proxmark3). También KEYFORGE_DEVICE en el .env.",
+)
+def cli(device: str | None) -> None:
+    """KeyForge — auditoría de tarjetas NFC de control de acceso."""
+    import os
+
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    if device:
+        os.environ["KEYFORGE_DEVICE"] = device
 
 
 @cli.command()
@@ -42,7 +55,7 @@ def read(report: bool, use_ai: bool) -> None:
         from dotenv import load_dotenv
 
         load_dotenv()
-    with ACR122UDevice() as device:
+    with open_device() as device:
         click.echo("Acerca una tarjeta al lector...")
         identity = device.poll()
         if identity is None:
@@ -51,8 +64,12 @@ def read(report: bool, use_ai: bool) -> None:
         click.echo(f"UID:  {identity.uid}")
         click.echo(f"ATR:  {identity.atr}")
         click.echo(f"Tipo: {identity.card_type.label}")
+        if identity.atqa or identity.sak:
+            click.echo(f"ATQA: {identity.atqa or 'n/d'}  SAK: {identity.sak or 'n/d'}")
+        if identity.magic:
+            click.echo(f"Magic: {identity.magic}")
         if not identity.card_type.is_mifare_classic_family:
-            click.echo("Nota: no es MIFARE Classic; KeyForge solo audita esa familia.")
+            click.echo("Nota: no es MIFARE Classic; el ataque de claves y el clonado solo aplican a esa familia.")
         click.echo("")
         click.echo(render_text(identity))
         if report:
@@ -91,7 +108,7 @@ def attack(sectors: int) -> None:
     marcado como "sin clave" en vez de interrumpir la auditoría completa
     — es el Plan B descrito en docs/plan.md, no un error.
     """
-    with ACR122UDevice() as device:
+    with open_device() as device:
         click.echo("Acerca una tarjeta al lector...")
         identity = device.poll()
         if identity is None:
@@ -143,7 +160,7 @@ def clone(sectors: int, block0: bool, trailers: bool) -> None:
 
     from keyforge.clone import dump_card, save_dump, write_dump
 
-    with ACR122UDevice() as device:
+    with open_device() as device:
         click.echo("Acerca la tarjeta ORIGEN al lector...")
         source = _wait_for_card(device)
         if source is None:
@@ -183,7 +200,7 @@ def randomize(new_uid: bool, sectors: int, yes: bool) -> None:
     limpia una copia hecha con `clone`."""
     from keyforge.clone import randomize_card
 
-    with ACR122UDevice() as device:
+    with open_device() as device:
         click.echo("Acerca la tarjeta de pruebas al lector...")
         identity = _wait_for_card(device)
         if identity is None:
@@ -246,7 +263,7 @@ def fleet_audit(cards: int, sectors: int) -> None:
     `fleet.audit.audit_fleet`.
     """
     dumps = []
-    with ACR122UDevice() as device:
+    with open_device() as device:
         for i in range(cards):
             click.echo(f"Acerca la tarjeta {i + 1}/{cards} al lector...")
             identity = device.poll()

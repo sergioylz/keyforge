@@ -1,0 +1,4 @@
+[usb] pm3 --> lf search
+[=] Checking for known tags...
+[-] No data found!
+[-] No known 125/134 kHz tags found!
