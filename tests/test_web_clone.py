@@ -86,7 +86,7 @@ def test_cannot_write_onto_the_source_card(client):
 
 def test_clone_then_cloned_card_is_authorized(client):
     _World.current = "aaaa"
-    client.post("/api/assign", json={"check_uid": False})
+    client.post("/api/assign", json={"check_uid": False, "holder": "Ana"})
     client.post("/api/clone/read")
     _World.current = "bbbb"
     client.post("/api/clone/write")
@@ -111,7 +111,7 @@ def test_report_endpoint_generates_and_saves_markdown(client, tmp_path, monkeypa
 
 def test_revoke_endpoint_invalidates_copy_made_before(client):
     _World.current = "aaaa"
-    assert client.post("/api/assign", json={"check_uid": False}).get_json()["ok"]
+    assert client.post("/api/assign", json={"check_uid": False, "holder": "Ana"}).get_json()["ok"]
 
     # copia del contenido actual en "bbbb"
     _World.cards["bbbb"] = dict(_World.cards["aaaa"])
@@ -250,3 +250,15 @@ def test_payment_card_is_not_analysed(client, tmp_path, monkeypatch):
     data = client.post("/api/analyze").get_json()
     assert not data["ok"] and "tarjeta de pago" in data["message"]
     assert not list(tmp_path.glob("*.md"))  # no se guarda nada de una tarjeta de pago
+
+
+def test_employees_permissions_and_log_from_gui(client):
+    _World.current = "aaaa"
+    assert client.post("/api/assign", json={"holder": ""}).status_code == 400  # falta el nombre
+    assert client.post("/api/assign", json={"holder": "Ana", "allowed": False}).get_json()["ok"]
+    status = client.get("/api/status").get_json()["access"]
+    assert status["cards"] == [{"uid": "aaaa", "holder": "Ana", "allowed": False, "check_uid": True}]
+    assert client.post("/api/cards/aaaa/allowed", json={"allowed": True}).get_json()["ok"]
+    assert client.get("/api/status").get_json()["access"]["cards"][0]["allowed"] is True
+    assert client.delete("/api/cards/aaaa").get_json()["ok"]
+    assert client.delete("/api/cards/aaaa").status_code == 404

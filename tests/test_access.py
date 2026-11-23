@@ -55,14 +55,55 @@ def test_assign_then_verify_same_card_is_granted(access):
     assert access.verify(card, card.identity()).granted
 
 
-def test_only_one_card_can_be_assigned(access):
+def test_several_employees_but_not_the_same_card_twice(access):
     card = _FakeCard()
-    access.assign(card, card.identity())
-
+    access.assign(card, card.identity(), holder="Ana")
     other = _FakeCard(uid="11223344")
+    access.assign(other, other.identity(), holder="Luis")
+    assert {c["holder"] for c in access.cards()} == {"Ana", "Luis"}
     with pytest.raises(AlreadyAssignedError):
-        access.assign(other, other.identity())
-    assert access.assigned_uid == "aabbccdd"
+        access.assign(card, card.identity(), holder="Otra vez")
+    assert access.verify(other, other.identity()).holder == "Luis"
+
+
+def test_card_without_permission_is_denied_and_logged(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), holder="Ana", allowed=False)
+    decision = access.verify(card, card.identity())
+    assert not decision.granted and "Ana no tiene permiso" in decision.reason
+    access.set_allowed(card.uid, True)
+    assert access.verify(card, card.identity()).granted
+    log = access.log()
+    assert [e["granted"] for e in log] == [True, False]  # más reciente primero
+    assert log[0]["holder"] == "Ana"
+
+
+def test_uid_clone_without_secret_is_flagged_as_suspicious(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), holder="Ana")
+    uid_only = _FakeCard(uid=card.uid)
+    decision = access.verify(uid_only, uid_only.identity())
+    assert not decision.granted and decision.suspicious
+    assert access.log()[0]["suspicious"]
+
+
+def test_remove_one_card_keeps_the_others(access):
+    a, b = _FakeCard(), _FakeCard(uid="11223344")
+    access.assign(a, a.identity(), holder="Ana")
+    access.assign(b, b.identity(), holder="Luis")
+    access.remove(a.uid)
+    assert [c["holder"] for c in access.cards()] == ["Luis"]
+    assert not access.verify(a, a.identity()).granted
+
+
+def test_old_single_card_file_is_still_read(tmp_path):
+    import json
+
+    path = tmp_path / "access.json"
+    path.write_text(json.dumps({"uid": "aabbccdd", "check_uid": True, "sector": 1, "block": 4,
+                                "key": "ffffffffffff", "key_type": "A", "secret_sha256": "00"}))
+    ctl = AccessController(path)
+    assert ctl.is_assigned and ctl.cards()[0]["holder"] == "Sin nombre"
 
 
 def test_clear_allows_assigning_again(access):

@@ -232,6 +232,8 @@ def create_app() -> Flask:
                 "opened": opened,
                 "reason": message,
                 "uid": identity.uid,
+                "holder": decision.holder,
+                "suspicious": decision.suspicious,
             }
 
     def poll_loop() -> None:
@@ -306,8 +308,8 @@ def create_app() -> Flask:
                     "card": state.card if card_present else None,
                     "access": {
                         "assigned": assigned_uid is not None,
-                        "assigned_uid": assigned_uid,
-                        "checks_uid": access.checks_uid,
+                        "cards": access.cards(),
+                        "log": access.log(12),
                         "last": state.last_access,
                     },
                     "clone": {
@@ -323,23 +325,44 @@ def create_app() -> Flask:
 
     @app.route("/api/assign", methods=["POST"])
     def api_assign():
-        if access.is_assigned:
-            return jsonify({"ok": False, "message": "Ya hay una tarjeta asignada."}), 409
+        body = request.get_json(silent=True) or {}
+        holder = str(body.get("holder", "")).strip()
+        if not holder:
+            return jsonify({"ok": False, "message": "Escribe el nombre del titular."}), 400
         with device_lock:
             identity = reader.poll()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             reader.release_card()
             try:
-                body = request.get_json(silent=True) or {}
-                access.assign(reader, identity, check_uid=bool(body.get("check_uid", True)))
+                access.assign(
+                    reader, identity, check_uid=bool(body.get("check_uid", True)),
+                    holder=holder, allowed=bool(body.get("allowed", True)),
+                )
             except AlreadyAssignedError as exc:
                 return jsonify({"ok": False, "message": str(exc)}), 409
             except AssignmentError as exc:
                 return jsonify({"ok": False, "message": str(exc)}), 400
         with state.lock:
             state.last_access = None
-        return jsonify({"ok": True, "message": f"Tarjeta {identity.uid} asignada."})
+        return jsonify({"ok": True, "message": f"Tarjeta {identity.uid} registrada a nombre de {holder}."})
+
+    @app.route("/api/cards/<uid>/allowed", methods=["POST"])
+    def api_card_allowed(uid):
+        allowed = bool((request.get_json(silent=True) or {}).get("allowed"))
+        try:
+            access.set_allowed(uid, allowed)
+        except AssignmentError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 404
+        return jsonify({"ok": True, "message": "Permiso actualizado."})
+
+    @app.route("/api/cards/<uid>", methods=["DELETE"])
+    def api_card_delete(uid):
+        try:
+            access.remove(uid)
+        except AssignmentError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 404
+        return jsonify({"ok": True, "message": f"Tarjeta {uid} eliminada."})
 
     @app.route("/api/report", methods=["POST"])
     def api_report():
@@ -356,9 +379,9 @@ def create_app() -> Flask:
             reader.release_card()
 
         notes = []
-        assigned = access.assigned_uid
-        if assigned is not None and assigned == identity.uid:
-            notes.append("Esta tarjeta es la asignada actualmente a la cerradura de la demo.")
+        holder = access.holder_of(identity.uid)
+        if holder is not None:
+            notes.append(f"Esta tarjeta está registrada en la cerradura de la demo a nombre de {holder}.")
         ai_summary = None
         if (request.get_json(silent=True) or {}).get("ai"):
             from keyforge.ai.report import LLMError, summarize
@@ -477,7 +500,7 @@ def create_app() -> Flask:
         access.clear()
         with state.lock:
             state.last_access = None
-        return jsonify({"ok": True, "message": "Asignación eliminada."})
+        return jsonify({"ok": True, "message": "Todas las tarjetas registradas se han eliminado."})
 
     @app.route("/api/clone/read", methods=["POST"])
     def api_clone_read():

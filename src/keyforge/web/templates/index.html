@@ -200,6 +200,17 @@
   .access .check { font-size: 12.5px; color: var(--ink-soft); display: flex; gap: 8px; align-items: center; }
   input[type="checkbox"] { accent-color: var(--accent); }
   .clone-line { font-size: 13.5px; }
+  .emp-list, .access-log { list-style: none; padding: 0; margin: 8px 0; font-size: 13px; display: grid; gap: 6px; }
+  .emp-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+  .emp-list .who { flex: 1 1 200px; min-width: 0; }
+  .emp-list .tag { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; }
+  .emp-list .tag.ok { color: var(--accent); } .emp-list .tag.no { color: var(--danger, #ff5f56); }
+  .emp-form { display: grid; gap: 6px; margin: 8px 0; }
+  .emp-form input[type=text] { background: #000; color: inherit; border: 1px solid var(--panel-border); padding: 6px 8px; font: inherit; }
+  .log-title { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; margin: 14px 0 4px; }
+  .access-log li { overflow-wrap: anywhere; }
+  .access-log .sus { color: var(--warn); }
+  .access-log .muted { opacity: .6; }
   .fleet-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; display: grid; gap: 4px; }
   .fleet-list li { overflow-wrap: anywhere; }
   .clone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -309,13 +320,20 @@
     </div>
 
     <div class="access" id="access">
-      <h2>Tarjeta autorizada</h2>
-      <div class="assigned-line" id="assigned-line">Ninguna tarjeta asignada.</div>
-      <label class="check" id="uid-check-label"><input type="checkbox" id="check-uid"> Exigir también el UID (un clon con otro UID no abriría)</label>
-      <button class="open-btn" id="assign-btn" disabled>Asignar esta tarjeta a la cerradura</button>
+      <h2>Empleados y tarjetas</h2>
+      <div class="assigned-line" id="assigned-line">Ninguna tarjeta registrada.</div>
+      <ul class="emp-list" id="emp-list"></ul>
+      <div class="emp-form">
+        <input type="text" id="holder-input" maxlength="60" placeholder="Nombre del titular" autocomplete="off">
+        <label class="check"><input type="checkbox" id="allowed-input" checked> Puede abrir la cerradura</label>
+        <label class="check" id="uid-check-label"><input type="checkbox" id="check-uid" checked> Exigir también el UID (un clon con otro UID no abriría)</label>
+      </div>
+      <button class="open-btn" id="assign-btn" disabled>Registrar la tarjeta puesta</button>
       <div class="access-verdict" id="access-verdict"></div>
-      <button class="link-btn" id="revoke-btn" style="display:none;">Revocar copias (renovar secreto con la tarjeta puesta)</button>
-      <button class="link-btn" id="unassign-btn" style="display:none;">Quitar asignación</button>
+      <button class="link-btn" id="revoke-btn" style="display:none;">Revocar copias de la tarjeta puesta (renovar secreto)</button>
+      <button class="link-btn" id="unassign-btn" style="display:none;">Borrar todas las tarjetas</button>
+      <h3 class="log-title">Registro de accesos</h3>
+      <ul class="access-log" id="access-log"><li class="muted">Sin intentos todavía.</li></ul>
     </div>
 
     <div class="access" id="clone-panel">
@@ -388,6 +406,65 @@
   const verdict = document.getElementById('access-verdict');
   const uidLabel = document.getElementById('uid-check-label');
   const checkUid = document.getElementById('check-uid');
+  const holderInput = document.getElementById('holder-input');
+  const allowedInput = document.getElementById('allowed-input');
+  const empList = document.getElementById('emp-list');
+  const accessLog = document.getElementById('access-log');
+
+  // Lista de empleados (solo textContent / createElement, nunca innerHTML)
+  function renderEmployees(cards, presentUid) {
+    assignedLine.textContent = cards.length
+      ? cards.length + (cards.length === 1 ? ' tarjeta registrada.' : ' tarjetas registradas.')
+      : 'Ninguna tarjeta registrada.';
+    const registered = presentUid && cards.some(c => c.uid === presentUid);
+    assignBtn.disabled = !presentUid || registered;
+    assignBtn.textContent = registered ? 'La tarjeta puesta ya está registrada' : 'Registrar la tarjeta puesta';
+    revokeBtn.style.display = registered ? '' : 'none';
+    unassignBtn.style.display = cards.length ? '' : 'none';
+    const key = JSON.stringify(cards);
+    if (empList.dataset.key === key) return;
+    empList.dataset.key = key;
+    empList.replaceChildren();
+    cards.forEach(c => {
+      const li = document.createElement('li');
+      const who = document.createElement('span'); who.className = 'who';
+      who.textContent = '> ' + c.holder + ' · ' + c.uid + (c.check_uid ? '' : ' · solo secreto');
+      const tag = document.createElement('span'); tag.className = 'tag ' + (c.allowed ? 'ok' : 'no');
+      tag.textContent = c.allowed ? 'puede abrir' : 'bloqueada';
+      const toggle = document.createElement('button'); toggle.className = 'link-btn';
+      toggle.textContent = c.allowed ? 'Bloquear' : 'Permitir';
+      toggle.addEventListener('click', async () => {
+        await fetch('/api/cards/' + encodeURIComponent(c.uid) + '/allowed', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ allowed: !c.allowed }) });
+        refresh();
+      });
+      const del = document.createElement('button'); del.className = 'link-btn'; del.textContent = 'Quitar';
+      del.addEventListener('click', async () => {
+        if (!confirm('¿Quitar la tarjeta de ' + c.holder + '?')) return;
+        await fetch('/api/cards/' + encodeURIComponent(c.uid), { method: 'DELETE' });
+        refresh();
+      });
+      li.append(who, tag, toggle, del);
+      empList.appendChild(li);
+    });
+  }
+
+  function renderLog(log) {
+    const key = JSON.stringify(log);
+    if (accessLog.dataset.key === key) return;
+    accessLog.dataset.key = key;
+    accessLog.replaceChildren();
+    if (!log.length) {
+      const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'Sin intentos todavía.';
+      accessLog.appendChild(li); return;
+    }
+    log.forEach(e => {
+      const li = document.createElement('li');
+      if (e.suspicious) li.className = 'sus';
+      const t = e.time.replace('T', ' ').slice(5, 16);
+      li.textContent = t + ' · ' + (e.granted ? 'CONCEDIDO' : 'DENEGADO') + ' · ' + (e.holder || e.uid) + ' · ' + e.reason + (e.suspicious && !e.reason.includes('posible copia') ? ' · posible copia' : '');
+      accessLog.appendChild(li);
+    });
+  }
   const cloneLine = document.getElementById('clone-line');
   const cloneReadBtn = document.getElementById('clone-read-btn');
   const cloneWriteBtn = document.getElementById('clone-write-btn');
@@ -420,23 +497,11 @@
     aiEnabled = !!data.ai_enabled;
     document.getElementById('report-btn').textContent = aiEnabled ? 'Guardar informe (con IA)' : 'Guardar informe';
     const acc = data.access;
-    if (acc.assigned) {
-      assignedLine.innerHTML = 'Tarjeta autorizada: <code>' + acc.assigned_uid + '</code> (' + (acc.checks_uid ? 'UID + secreto' : 'solo secreto') + '). No se pueden asignar más.';
-      assignBtn.style.display = 'none';
-      uidLabel.style.display = 'none';
-      unassignBtn.style.display = '';
-      revokeBtn.style.display = '';
-    } else {
-      assignedLine.textContent = 'Ninguna tarjeta asignada.';
-      assignBtn.style.display = '';
-      uidLabel.style.display = '';
-      assignBtn.disabled = !(data.card_present && data.card);
-      unassignBtn.style.display = 'none';
-      revokeBtn.style.display = 'none';
-    }
+    renderEmployees(acc.cards, data.card_present && data.card ? data.card.uid : null);
+    renderLog(acc.log);
     if (acc.last) {
-      verdict.textContent = (acc.last.granted ? 'Acceso concedido · ' : 'Acceso denegado · ') + acc.last.reason + ' (UID ' + acc.last.uid + ')';
-      verdict.className = 'access-verdict show ' + (acc.last.granted ? 'ok' : 'bad');
+      verdict.textContent = (acc.last.granted ? 'Acceso concedido · ' : 'Acceso denegado · ') + acc.last.reason + ' (UID ' + acc.last.uid + ')' + (acc.last.suspicious && !acc.last.reason.includes('posible copia') ? ' · posible copia' : '');
+      verdict.className = 'access-verdict show ' + (acc.last.granted && !acc.last.suspicious ? 'ok' : 'bad');
     } else if (assignMessage) {
       verdict.textContent = assignMessage.text;
       verdict.className = 'access-verdict show ' + (assignMessage.ok ? 'ok' : 'bad');
@@ -514,11 +579,15 @@
 
   assignBtn.addEventListener('click', async () => {
     assignBtn.disabled = true;
-    if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará como la única autorizada. ¿Continuar?')) { return; }
+    const holder = holderInput.value.trim();
+    if (!holder) { assignMessage = { ok: false, text: 'Escribe el nombre del titular.' }; refresh(); return; }
+    if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará registrada a nombre de ' + holder + '. ¿Continuar?')) { refresh(); return; }
     try {
-      const res = await fetch('/api/assign', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ check_uid: checkUid.checked }) });
+      const res = await fetch('/api/assign', { method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ check_uid: checkUid.checked, holder: holder, allowed: allowedInput.checked }) });
       const data = await res.json();
       assignMessage = { ok: data.ok, text: data.message };
+      if (data.ok) { holderInput.value = ''; allowedInput.checked = true; }
     } catch (e) {
       assignMessage = { ok: false, text: 'No se pudo contactar con el backend.' };
     }
@@ -538,7 +607,7 @@
   });
 
   unassignBtn.addEventListener('click', async () => {
-    if (!confirm('¿Quitar la tarjeta asignada? Después se podrá asignar otra.')) { return; }
+    if (!confirm('¿Borrar todas las tarjetas registradas y el registro de accesos? Las tarjetas no se modifican.')) { return; }
     await fetch('/api/unassign', { method: 'POST' });
     assignMessage = null;
     refresh();

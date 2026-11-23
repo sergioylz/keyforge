@@ -1,4 +1,4 @@
-"""Control de acceso de la demo: una única tarjeta autorizada para la cerradura.
+"""Control de acceso de la demo: tarjetas registradas a nombre de empleados.
 
 Asignar una tarjeta escribe un secreto aleatorio de 16 bytes en un bloque
 de datos de la propia tarjeta (autenticando el sector con una clave del
@@ -8,8 +8,13 @@ que el sector autentique y que el bloque devuelva el secreto. Así la
 apertura depende de una autenticación real por sectores y no solo del UID
 (ver el docstring de `devices/lock.py`).
 
-Solo se permite UNA tarjeta asignada a la vez; asignar otra sin quitar la
-anterior lanza `AlreadyAssignedError`.
+Se pueden registrar varias tarjetas, cada una con su titular y con permiso
+para abrir o no. Cada intento queda en un registro de accesos, y si una
+tarjeta trae el UID de una registrada pero no su secreto, se marca como
+posible copia. Registrar dos veces el mismo UID lanza `AlreadyAssignedError`.
+
+Formato del fichero: {"cards": {uid: {...}}, "log": [...]}. Se leen también
+los ficheros antiguos de una sola tarjeta.
 
 El fichero de asignación vive en `dumps/` por defecto (carpeta ignorada
 por git, ver .gitignore) porque contiene la clave del sector.
@@ -23,6 +28,7 @@ import json
 import os
 import secrets
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from keyforge.attacks.known_keys import KNOWN_KEYS
@@ -43,10 +49,15 @@ class AssignmentError(Exception):
     """No se pudo asignar la tarjeta (clave desconocida, fallo de escritura...)."""
 
 
+MAX_LOG_ENTRIES = 200
+
+
 @dataclass(frozen=True)
 class AccessDecision:
     granted: bool
     reason: str
+    holder: str | None = None
+    suspicious: bool = False  # posible copia de una tarjeta registrada
 
 
 def default_access_path() -> Path:
@@ -67,40 +78,71 @@ class AccessController:
 
     # --- estado ---------------------------------------------------------
 
-    def _load(self) -> dict | None:
+    def _load(self) -> dict:
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return None
+            return {"cards": {}, "log": []}
+        if "cards" not in data:  # formato antiguo: una sola tarjeta
+            data = {"cards": {data["uid"]: {**data, "holder": "Sin nombre", "allowed": True}}, "log": []}
+        data.setdefault("log", [])
+        return data
+
+    def _save(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.path)
+
+    def cards(self) -> list[dict]:
+        """Tarjetas registradas, sin claves ni huellas (para la GUI)."""
+        return [
+            {"uid": uid, "holder": c.get("holder", "Sin nombre"), "allowed": c.get("allowed", True),
+             "check_uid": c.get("check_uid", True)}
+            for uid, c in self._load()["cards"].items()
+        ]
+
+    def holder_of(self, uid: str) -> str | None:
+        card = self._load()["cards"].get(uid)
+        return card.get("holder", "Sin nombre") if card else None
+
+    def log(self, limit: int = 20) -> list[dict]:
+        return list(reversed(self._load()["log"][-limit:]))
 
     @property
     def assigned_uid(self) -> str | None:
-        data = self._load()
-        return data["uid"] if data else None
+        """Compatibilidad: el UID de la primera tarjeta registrada."""
+        cards = self._load()["cards"]
+        return next(iter(cards), None)
 
     @property
     def checks_uid(self) -> bool:
-        data = self._load()
-        return bool(data and data.get("check_uid", True))
+        return all(c["check_uid"] for c in self.cards()) if self.cards() else True
 
     @property
     def is_assigned(self) -> bool:
-        return self._load() is not None
+        return bool(self._load()["cards"])
 
     # --- operaciones ----------------------------------------------------
 
     def assign(
-        self, device: NFCDevice, identity: CardIdentity, check_uid: bool = True
+        self,
+        device: NFCDevice,
+        identity: CardIdentity,
+        check_uid: bool = True,
+        holder: str = "",
+        allowed: bool = True,
     ) -> None:
-        """Asigna `identity` como la única tarjeta autorizada.
+        """Registra `identity` a nombre de `holder`.
 
         check_uid=True exige además que el UID coincida (un clon con otro
         UID no abre). check_uid=False comprueba solo el contenido de la
         tarjeta, como hacen muchos sistemas reales: un clon completo, aunque
         tenga otro UID, abre."""
-        if self.is_assigned:
+        data = self._load()
+        if identity.uid in data["cards"]:
             raise AlreadyAssignedError(
-                "Ya hay una tarjeta asignada. Quita la asignación antes de asignar otra."
+                f"La tarjeta {identity.uid} ya está registrada a nombre de {data['cards'][identity.uid].get('holder')}."
             )
 
         found = _find_working_key(device, SECRET_SECTOR)
@@ -120,8 +162,10 @@ class AccessController:
         except Exception as exc:  # noqa: BLE001
             raise AssignmentError(f"No se pudo escribir el secreto en la tarjeta: {exc}") from exc
 
-        record = {
+        data["cards"][identity.uid] = {
             "uid": identity.uid,
+            "holder": holder.strip()[:60] or "Sin nombre",
+            "allowed": allowed,
             "check_uid": check_uid,
             "sector": SECRET_SECTOR,
             "block": SECRET_BLOCK,
@@ -129,67 +173,118 @@ class AccessController:
             "key_type": key_type,
             "secret_sha256": hashlib.sha256(secret).hexdigest(),
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(record, indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+        self._save(data)
 
-    def verify(self, device: NFCDevice, identity: CardIdentity) -> AccessDecision:
-        """Decide si la tarjeta presente puede abrir la cerradura."""
-        data = self._load()
-        if data is None:
-            return AccessDecision(False, "No hay ninguna tarjeta asignada.")
-
-        if data.get("check_uid", True) and identity.uid != data["uid"]:
-            return AccessDecision(False, "Tarjeta no autorizada (UID distinto).")
-
+    def _check_secret(self, device: NFCDevice, record: dict) -> tuple[bool, str]:
         try:
-            ok = device.authenticate(data["sector"], bytes.fromhex(data["key"]), data["key_type"])
-            if not ok:
-                return AccessDecision(False, "El sector no autentica con la clave guardada.")
-            block = device.read_block(data["block"])
+            if not device.authenticate(record["sector"], bytes.fromhex(record["key"]), record["key_type"]):
+                return False, "El sector no autentica con la clave guardada."
+            block = device.read_block(record["block"])
         except Exception as exc:  # noqa: BLE001
-            return AccessDecision(False, f"Error leyendo la tarjeta: {exc}")
+            return False, f"Error leyendo la tarjeta: {exc}"
+        if not hmac.compare_digest(hashlib.sha256(block).hexdigest(), record["secret_sha256"]):
+            return False, "El secreto de la tarjeta no coincide (posible copia)."
+        return True, ""
 
-        digest = hashlib.sha256(block).hexdigest()
-        if not hmac.compare_digest(digest, data["secret_sha256"]):
-            return AccessDecision(False, "El secreto de la tarjeta no coincide (posible copia incompleta).")
-        return AccessDecision(True, "Tarjeta autorizada.")
+    def verify(self, device: NFCDevice, identity: CardIdentity, *, record_log: bool = True) -> AccessDecision:
+        """Decide si la tarjeta presente puede abrir la cerradura y lo anota."""
+        data = self._load()
+        decision = self._decide(device, identity, data)
+        if record_log and data["cards"]:
+            data["log"].append({
+                "time": datetime.now().isoformat(timespec="seconds"),
+                "uid": identity.uid,
+                "holder": decision.holder,
+                "granted": decision.granted,
+                "suspicious": decision.suspicious,
+                "reason": decision.reason,
+            })
+            data["log"] = data["log"][-MAX_LOG_ENTRIES:]
+            self._save(data)
+        return decision
+
+    def _decide(self, device: NFCDevice, identity: CardIdentity, data: dict) -> AccessDecision:
+        cards = data["cards"]
+        if not cards:
+            return AccessDecision(False, "No hay ninguna tarjeta registrada.")
+
+        record = cards.get(identity.uid)
+        if record is not None:
+            holder = record.get("holder", "Sin nombre")
+            ok, why = self._check_secret(device, record)
+            if not ok:
+                suspicious = "posible copia" in why
+                return AccessDecision(False, why, holder, suspicious)
+            if not record.get("allowed", True):
+                return AccessDecision(False, f"{holder} no tiene permiso para abrir.", holder)
+            return AccessDecision(True, f"Acceso concedido a {holder}.", holder)
+
+        # UID desconocido: en los registros que no exigen UID, un clon
+        # completo con otro UID todavía puede abrir (sistemas que solo miran
+        # el contenido).
+        for rec in cards.values():
+            if rec.get("check_uid", True):
+                continue
+            ok, _ = self._check_secret(device, rec)
+            if ok:
+                holder = rec.get("holder", "Sin nombre")
+                if not rec.get("allowed", True):
+                    return AccessDecision(False, f"{holder} no tiene permiso para abrir.", holder)
+                return AccessDecision(
+                    True, f"Acceso concedido a {holder} por contenido (UID distinto: podría ser una copia).",
+                    holder, suspicious=True,
+                )
+        if any(not rec.get("check_uid", True) for rec in cards.values()):
+            return AccessDecision(False, "Tarjeta no registrada (UID desconocido y sin un secreto válido).")
+        return AccessDecision(False, "Tarjeta no registrada (UID desconocido).")
+
+    def set_allowed(self, uid: str, allowed: bool) -> None:
+        data = self._load()
+        if uid not in data["cards"]:
+            raise AssignmentError(f"La tarjeta {uid} no está registrada.")
+        data["cards"][uid]["allowed"] = bool(allowed)
+        self._save(data)
+
+    def remove(self, uid: str) -> None:
+        data = self._load()
+        if data["cards"].pop(uid, None) is None:
+            raise AssignmentError(f"La tarjeta {uid} no está registrada.")
+        self._save(data)
 
     def rotate(self, device: NFCDevice, identity: CardIdentity) -> None:
-        """Revoca todas las copias anteriores: escribe un secreto nuevo en la
-        tarjeta presente y guarda su huella.
+        """Revoca las copias anteriores de la tarjeta presente: escribe un
+        secreto nuevo en ella y guarda su huella.
 
-        La tarjeta presente debe superar antes la verificación (es una de las
-        autorizadas hasta ahora). Las copias hechas con el secreto antiguo
-        quedan denegadas. No protege de copias que se hagan DESPUÉS de rotar:
-        quien clone la tarjeta con el secreto nuevo vuelve a ser válido."""
+        La tarjeta presente debe tener el secreto actual (ser la auténtica o
+        una copia exacta). Las copias hechas con el secreto antiguo quedan
+        denegadas. No protege de copias que se hagan DESPUÉS de rotar."""
         data = self._load()
-        if data is None:
-            raise AssignmentError("No hay ninguna tarjeta asignada.")
-        decision = self.verify(device, identity)
-        if not decision.granted:
-            raise AssignmentError(f"La tarjeta presente no está autorizada: {decision.reason}")
+        if not data["cards"]:
+            raise AssignmentError("No hay ninguna tarjeta registrada.")
+        record = data["cards"].get(identity.uid)
+        if record is None:
+            raise AssignmentError("La tarjeta presente no está registrada.")
+        ok, why = self._check_secret(device, record)
+        if not ok:
+            raise AssignmentError(f"La tarjeta presente no está autorizada: {why}")
 
         secret = secrets.token_bytes(16)
         try:
-            if not device.authenticate(data["sector"], bytes.fromhex(data["key"]), data["key_type"]):
+            if not device.authenticate(record["sector"], bytes.fromhex(record["key"]), record["key_type"]):
                 raise AssignmentError("El sector no autentica con la clave guardada.")
-            device.write_block(data["block"], secret)
-            if device.read_block(data["block"]) != secret:
+            device.write_block(record["block"], secret)
+            if device.read_block(record["block"]) != secret:
                 raise AssignmentError("El bloque leído no coincide con lo escrito.")
         except AssignmentError:
             raise
         except Exception as exc:  # noqa: BLE001
             raise AssignmentError(f"No se pudo escribir el secreto nuevo: {exc}") from exc
 
-        data["secret_sha256"] = hashlib.sha256(secret).hexdigest()
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+        record["secret_sha256"] = hashlib.sha256(secret).hexdigest()
+        self._save(data)
 
     def clear(self) -> None:
-        """Quita la asignación actual (no modifica la tarjeta)."""
+        """Quita todas las tarjetas registradas y el registro (no modifica las tarjetas)."""
         try:
             self.path.unlink()
         except FileNotFoundError:
