@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KeyForge — Control de acceso</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -211,6 +212,7 @@
   .access-log li { overflow-wrap: anywhere; }
   .access-log .sus { color: var(--warn); }
   .access-log .muted { opacity: .6; }
+  h1 .logo { vertical-align: -6px; margin-right: 10px; }
   .fleet-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; display: grid; gap: 4px; }
   .fleet-list li { overflow-wrap: anywhere; }
   .clone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -294,7 +296,7 @@
 <body>
   <div class="wrap">
     <header>
-      <h1>Key<span>Forge</span> · Control de acceso</h1>
+      <h1><img class="logo" src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="28" height="28">Key<span>Forge</span> · Control de acceso</h1>
     </header>
     <p class="scope-note">
       Asigna una tarjeta a la cerradura (solo esa, y solo si autentica, la abre) y clónala
