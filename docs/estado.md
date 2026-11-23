@@ -1,98 +1,62 @@
 # Estado del desarrollo
 
-Última actualización: 2026-10-17 (tarde)
-
-## Cambio de hardware justificado (lector NFC)
-
-Se sustituye el módulo PN532 genérico (placa sin USB propio, requiere soldar
-pines y cablear a un microcontrolador o adaptador USB-TTL) por un lector
-**ACS ACR122U**. Motivo: el PN532 "desnudo" introducía una dependencia de
-hardware (soldadura, cableado) ajena al objetivo de la asignatura —
-desarrollar software, no electrónica. El ACR122U:
-
-- Usa internamente la misma familia de chip NXP PN532/PN533, por lo que no
-  cambia la capa criptográfica ni de protocolo del proyecto.
-- Es compatible con `nfcpy`/`libnfc` y con las herramientas de referencia
-  del ecosistema (`mfoc`, `mfcuk`, `nfc-mfclassic`), incluida la escritura
-  de bloque 0 en magic cards necesaria para el clonado.
-- Se conecta por USB directo (CCID, plug-and-play), sin soldadura ni
-  adaptadores adicionales.
-
-Impacto en la arquitectura: ninguno a nivel de `attacks/` — es exactamente
-el caso de uso para el que existe `devices/base.py`. Cambia la
-implementación concreta de `devices/` (transporte USB en vez de serie) y
-puede que `requirements.txt` (añadir `pyusb`/`pyscard` según el backend
-elegido de `nfcpy`).
-
-Ver [`plan.md`](plan.md) para el calendario completo de los 9 días hasta
-esta entrega y el alcance objetivo (70-80% del planteamiento final).
-
-### Transporte único: todo el acceso al ACR122U va por PC/SC
-
-Inicialmente `poll()` usaba `nfcpy` por USB directo (driver libusb-win32
-de Zadig) y `authenticate()` PC/SC (driver CCID). Windows solo permite
-un driver por dispositivo, así que no podían usarse en la misma
-ejecución, lo que bloqueaba el comando `attack` y la demo completa.
-
-Se ha unificado todo en PC/SC (`pyscard`, driver CCID normal): `poll()`
-obtiene el UID con `FF CA 00 00 00` y deduce el tipo de tarjeta del ATR
-que sintetiza el lector (`detect_card_type_from_atr`). Se elimina la
-dependencia de `nfcpy`/`pyusb` y el paso de Zadig. Contrapartida: por
-PC/SC no se exponen ATQA ni SAK (quedan a `None`; se muestra el ATR).
-
-El ACR122U hace él mismo la autenticación Crypto1 con los pseudo-APDU de
-ACS (Load Key / General Authenticate / Read-Update Binary), así que el
-diccionario de claves no requiere implementar Crypto1 en Python.
-
-Estado: validado contra tarjeta real el 2026-10-17. `poll()` por PC/SC
-devuelve UID, ATR (`3b8f8001804f0ca000000306030001000000006a`) y tipo
-`mifare_classic_1k`; `authenticate()` autentica los 16 sectores; y el
-comando `python -m keyforge.cli attack` ejecuta poll + diccionario de
-claves en una misma ejecución (16/16 sectores con `FFFFFFFFFFFF`).
-
-### Limitación de hardware detectada: reconexión entre ejecuciones
-
-Al probar `devices/acr122u.py` contra hardware real (Windows), se detectó
-que el ACR122U necesita una reconexión física (desenchufar/enchufar el
-USB) entre dos **ejecuciones separadas** del script de prueba — dentro de
-una misma ejecución (una conexión abierta, múltiples `poll()`) funciona
-sin problema. Es una rareza conocida de este lector al acceder por USB
-"en crudo" (como hace `nfcpy`) en vez de por el driver CCID oficial: al
-cerrar la conexión, el dispositivo queda en un estado que no acepta una
-reapertura inmediata.
-
-Impacto en el diseño: **ninguno**, porque KeyForge abre la conexión una
-única vez al arrancar y hace polling en bucle dentro de esa misma
-conexión — nunca reabre el lector entre lecturas de tarjetas distintas.
-El problema solo afecta al flujo de "ejecutar el script de prueba manual
-varias veces seguidas", no al uso real de la herramienta.
+Última actualización: 2026-11-23
 
 Convenciones:
-- **Estado**: ✅ Completado · 🔶 En curso · ⬜ Pendiente
-- **Origen**: Alumno · IA · Software existente (librería de terceros)
+- **Estado**: ✅ Completado · 🔶 En curso o pendiente de validar con hardware · ⬜ Pendiente / fuera de alcance
+- **Origen**: Alumno · IA · Software existente (herramienta o librería de terceros)
+- **Validación**: dónde se ha probado (tests con dispositivos simulados, hardware real)
 
-## Funcionalidades planteadas en la entrega preliminar
+El repositorio tiene 123 tests automatizados que se ejecutan sin hardware
+(`python -m pytest -q`). El registro detallado del uso de IA está en
+[`uso-ia.md`](uso-ia.md) y la planificación en [`plan.md`](plan.md).
 
-| Funcionalidad | Estado | Origen | Notas |
+## Funcionalidades
+
+| Funcionalidad | Estado | Origen | Validación y notas |
 |---|---|---|---|
-| Capa de abstracción de dispositivo (`devices/base.py`) | ✅ | Alumno | Interfaz definida; permite añadir Proxmark3 en modo raw sin tocar `attacks/` |
-| Lectura/identificación de tarjeta (ACR122U) | ✅ (poll) · ✅ (auth, caso positivo) | IA (código) · Alumno (hardware) | `poll()` validado contra hardware real con `scripts/test_reader_manual.py`: conexión USB, UID/ATQA/SAK/tipo correctos. `authenticate()`/`read_block()`/`write_block()` implementados vía PC/SC (`pyscard`, ver "Limitación de transporte"). **Validado el 2026-10-17** con `scripts/test_auth_manual.py` contra una tarjeta MIFARE Classic 1K real: 16/16 sectores autenticados con la clave de fábrica. `poll()` por PC/SC y `attack` de extremo a extremo también validados. Pendiente: probar `read_block()`/`write_block()` y el caso negativo (tarjeta con claves no estándar) |
-| Ficha informativa y vulnerabilidades por tipo (hito 1) + informe (hito 6, versión sin LLM) | ✅ (software) · 🔶 (validar con hardware) | IA (código) · Alumno (revisión) | `core/cardinfo.py`: catálogo defensivo por tipo (qué es, vulnerabilidades conocidas, qué hacer, referencias). `python -m keyforge.cli read` muestra la ficha de la tarjeta identificada, `read --report` guarda el informe en `reports/<uid>.md` (carpeta fuera de git) y la GUI la muestra en un desplegable con un botón **Generar informe** (`POST /api/report`, equivalente a `read --report`: identifica la tarjeta sobre el lector y guarda el informe en `reports/`). Cubre Classic 1K/4K/Mini, Ultralight/NTAG e ISO 14443-4. El resumen redactado con LLM (hito 6) está implementado de forma opcional (`ai/report.py`, `read --report --ai`, botón de la GUI): solo se activa con `KEYFORGE_LLM_API_KEY` y `KEYFORGE_LLM_MODEL` en el `.env`, envía únicamente datos del catálogo (sin UID/ATR) y, si falla, el informe sale sin él. Pendiente de validar contra la API real. El módulo de IA de estrategia (hito 4) queda para la fase final |
-| Reconocimiento de otros tipos de tarjeta | 🔶 | IA (código) · Alumno (a validar con hardware) | `detect_card_type_from_atr` reconoce MIFARE Classic 1K/4K, Mini, Ultralight/NTAG (por el nombre PC/SC del ATR) y, de forma genérica, tarjetas ISO 14443-4 (DESFire, etc.). Solo identifica: el ataque y el clonado siguen limitados a la familia Classic (la CLI `attack` lo avisa y se detiene). Probado con ATR sintéticos en tests; **falta probarlo con tarjetas físicas** de esos tipos (la ISO 14443-4 es la menos segura) |
-| Diccionario de claves conocidas | ✅ (lógica + orquestación + hardware, caso positivo) · 🔶 (caso negativo) | Alumno (lógica) · IA (orquestación, APDUs PC/SC, tests) | `attacks/known_keys.py` completa. `attacks/orchestrator.py` conecta diccionario + estrategia + (futuro) nested attack en un único `attack_card()`, usado ya por los comandos `attack` y `fleet-audit` de la CLI. Validado contra hardware real el 2026-10-17 (16/16 sectores con `FFFFFFFFFFFF`). Ojo: esa tarjeta tenía claves de fábrica, así que prueba el flujo pero no cuántas claves del diccionario son útiles; falta una tarjeta con claves distintas para ver el caso de sectores sin clave. Requiere el driver CCID normal; `pyscard` no tiene wheel para Python 3.14 en Windows, se usa un venv con Python 3.12 |
-| Nested attack (recuperación de claves) | ⬜ | — | Interfaz definida en `attacks/nested.py` y `crypto/crypto1.py` (LFSR de 48 bits + filtro no lineal), criptoanálisis Crypto1 pendiente de implementar. `attack_card()` ya lo invoca cuando hay una clave semilla disponible, así que en cuanto deje de lanzar `NotImplementedError` se activa solo, sin tocar la orquestación. Sigue siendo el riesgo principal del proyecto (ver `plan.md`) — se aborda con calma, no de madrugada |
-| Estrategia adaptativa (capa de IA) | 🔶 | IA (heurística) · Alumno (a definir estrategia real) | Punto de entrada en `core/strategy.py` con tests propios (`tests/test_strategy.py`); heurística inicial sigue recorriendo sectores en orden. Ya está integrada de verdad en `attack_card()` — decide el orden real de ataque, no es un stub decorativo |
-| Clonado de tarjeta | ✅ (tarjetas no magic) · 🔶 (UID en magic) | IA (código) · Alumno (hardware) | `keyforge/clone.py` + comando `python -m keyforge.cli clone`: vuelca una tarjeta (claves por diccionario + lectura de bloques, guardada en `dumps/<uid>.json`) y la escribe en otra, verificando cada bloque. No toca el bloque 0 ni los trailers salvo `--block0`/`--trailers`. **Validado con hardware el 2026-10-17**: tras clonar la tarjeta asignada en otra, la copia abre la cerradura, y si se reasigna la original la copia antigua queda denegada («el secreto no coincide»). También integrado en la GUI. La escritura del UID sigue sin probarse (falta una tarjeta magic). Las 4 tarjetas disponibles el 2026-10-17 NO son magic (escritura del bloque 0 rechazada, `scripts/test_magic_manual.py`), así que hoy se copia todo el contenido salvo el UID; clonar también el UID requiere una magic Gen2/CUID (Gen1a necesitaría comandos especiales, sin investigar) |
-| Auditoría de flota | ✅ | Alumno (lógica) · IA (integración CLI) | Lógica y tests completos en `fleet/audit.py`. Comando `fleet-audit` ya auditará varias tarjetas reales en secuencia usando `attack_card()` por tarjeta; falta probarlo con tarjetas físicas (hoy solo verificado con tests unitarios y un dispositivo simulado). **También en la GUI** (panel «Auditoría de flota», `/api/fleet/start`, `/stop` y `/reset`): se pulsa «Empezar auditoría», cada tarjeta que se acerca se audita sola (sin pulsar nada entre una y otra), y al detener se muestra el resumen con las claves repetidas, marcando la clave de fábrica; mientras dura la auditoría no se abre la cerradura. Probado con lector simulado y, el 2026-10-25, con las 10 piezas CUID reales |
-| Validación física (relé + cerradura) | ✅ (circuito) · 🔶 (resto) | IA (código) · Alumno (hardware) | Circuito completo (Arduino + relé 5V + transformador + cerradura) montado y validado con `scripts/test_lock_manual.py`: ping y pulso de apertura confirmados contra hardware real. Falta la integración con el flujo de ataque real (abrir solo tras autenticación por sectores) |
-| Interfaz gráfica (pantalla de escaneo, resultado, clonado) | 🔶 | IA | GUI web local (Flask, `python -m keyforge.cli gui`): detección en vivo (UID/tipo/ATR), **asignación de una única tarjeta a la cerradura** (`keyforge/access.py`: escribe un secreto aleatorio en el bloque 4 y guarda UID + hash; la comprobación del UID es opcional, para poder demostrar el clonado con tarjetas no magic) y **apertura automática solo si la tarjeta presente tiene el UID asignado y autentica el sector devolviendo el secreto**. No se puede asignar una segunda tarjeta sin quitar la primera. Botón de apertura manual de prueba (sin tarjeta). Verificado con tests y un lector simulado; **pendiente de probar con hardware**. También permite **reiniciar una tarjeta de pruebas** (`randomize`, `/api/randomize`): datos aleatorios y, en tarjetas magic, UID nuevo; no toca claves ni bits de acceso. Incluye un botón **Revocar copias** (`/api/revoke`): renueva el secreto de la tarjeta presente y las copias hechas antes dejan de abrir; no protege de copias posteriores. El clonado también se hace desde la GUI en dos pasos (leer origen, escribir destino; opción de escribir el UID en magic), sin cerrar la aplicación |
+| Abstracción de dispositivo (`devices/base.py`) y selector de lector (`--device`, `KEYFORGE_DEVICE`) | ✅ | Alumno (interfaz) · IA (selector) | Dos implementaciones detrás de la misma interfaz: ACR122U y Proxmark3. El resto de KeyForge no sabe qué lector hay detrás |
+| Lector ACR122U por PC/SC (`devices/acr122u.py`) | ✅ | IA (código) · Alumno (hardware) | Validado con hardware desde el 2026-10-17: UID, ATR, tipo, autenticación, lectura y escritura. Envía también comandos ISO 7816 (`transceive`) para DESFire |
+| Proxmark3 con el cliente Iceman (`devices/proxmark3.py`) | 🔶 | IA (adaptador) · Software existente (cliente Iceman, externo) | Iceman se ejecuta como programa externo, no se incluye en el repo (licencia GPL-3.0). Identificación HF (UID, ATQA, SAK, magic) y LF (EM4100, HID, T5577), y lectura/escritura de bloques Classic. Probado con salidas del cliente aproximadas (`tests/fixtures/pm3/`). **Sin validar con hardware**: la Proxmark dejó de detectarse por USB tras actualizar el bootrom (ver desviaciones) |
+| Identificación del tipo de tarjeta | ✅ (Classic, DESFire) · 🔶 (Ultralight/NTAG, LF) | IA (código) · Alumno (hardware) | Classic 1K validada con hardware. ISO 14443-4 validada el 2026-11-23 con una DESFire EV1 real y con una tarjeta de pago propia (correctamente rechazada). Ultralight/NTAG pendiente de una tarjeta; los tipos de 125 kHz necesitan la Proxmark |
+| Ficha defensiva por tipo e informe en Markdown | ✅ | IA (código) · Alumno (revisión) | `core/cardinfo.py`: qué es la tarjeta, vulnerabilidades conocidas, qué hacer y referencias. Classic, Ultralight/NTAG, ISO 14443-4 y tipos de 125 kHz. CLI `read --report` y botón de la GUI |
+| Resumen del informe con IA (hito 6) | ✅ | IA | `ai/report.py`, API compatible con OpenAI (Groq, `openai/gpt-oss-20b`). Solo recibe datos del catálogo, nunca UID ni contenido. Validado por el alumno con la API real el 2026-10-25 |
+| Diccionario de claves conocidas | ✅ (caso positivo) · 🔶 (caso negativo) | Alumno (lógica) · IA (orquestación) | 16/16 sectores con la clave de fábrica en hardware real. Falta probar una tarjeta con claves propias para el caso de sectores sin clave |
+| Nested attack / criptoanálisis Crypto1 propio | ⬜ | — | Fuera del alcance de la asignatura: pasa al TFG. Necesita acceso en bruto a las tramas, que el ACR122U no da. La interfaz (`attacks/nested.py`, `crypto/crypto1.py`) se conserva |
+| Estrategia con IA (hito 4) | ✅ | IA (código) · Alumno (decisión de diseño) | `ai/strategy.py`: hechos de la auditoría → hallazgos por reglas propias con prioridad → plan de remediación redactado por el LLM. Las prioridades las fija el código; al modelo solo llegan recuentos (test). Sin IA, el plan sale igual con las reglas. `attack --plan`, `fleet-audit --plan` y botón «Plan de remediación» en la GUI. Validado con la API real en la GUI el 2026-11-23 |
+| Análisis de seguridad de MIFARE Classic | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (requisito) | `core/analysis.py`: bits de acceso de cada sector según la hoja de datos de NXP (permisos de fábrica, clave B legible, bloques abiertos, bits corruptos), contenido (MAD, NDEF, monederos y saldo, bloques vacíos o aleatorios) y riesgo 0-100 con desglose. CLI `analyze` y botón «Analizar seguridad». Probado con tarjetas simuladas; pendiente de una captura con tarjeta real |
+| Inventario DESFire sin claves | ✅ | IA (código) · Alumno (hardware) | `core/desfire.py`: generación (original, EV1, EV2, EV3, Light), memoria, configuración de la clave maestra, aplicaciones listables, UID aleatorio; hallazgos y riesgo 0-100. **Validado el 2026-11-23** con una DESFire EV1 real (sistema de terceros, solo información pública, sin repetir). Las tarjetas de pago se rechazan a propósito y no se guarda nada. No comprueba si la clave maestra es la de fábrica (requiere autenticación DES/AES: TFG) |
+| Volcado y clonado | ✅ | IA (código) · Alumno (hardware) | `clone.py`, CLI `clone` y GUI. Validado con hardware: copia de contenido (2026-10-17) y clonado con UID en tarjetas magic CUID (2026-10-25), escribiendo el bloque 0 al final y verificando tras reconectar |
+| Revocar copias y reiniciar tarjetas de prueba | ✅ | IA | Validado con hardware el 2026-10-25. Revocar renueva el secreto de la tarjeta puesta; reiniciar escribe datos aleatorios y, en magic, un UID nuevo |
+| Auditoría de flota | ✅ | Alumno (lógica) · IA (CLI y GUI) | Modo automático en la GUI (empezar, acercar tarjetas, detener). Validada con las 10 piezas CUID reales el 2026-10-25. Ahora muestra el riesgo por tarjeta y de la flota, y genera el plan de remediación |
+| Control de acceso con empleados | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (idea) | `access.py`: varias tarjetas con titular y permiso, registro de accesos, detección de posibles copias (UID de un empleado sin su secreto, o contenido válido con otro UID) y revocación por tarjeta. Gestión desde la GUI. Compatible con el fichero antiguo de una sola tarjeta. Probado con lector simulado; pendiente de probar con la cerradura |
+| Validación física (Arduino + relé + cerradura) | ✅ | IA (código) · Alumno (hardware) | Circuito montado y validado; la cerradura abre solo tras verificar el secreto de la tarjeta |
+| Interfaz gráfica (Flask, estilo terminal) | ✅ | IA | Lectura en vivo, panel lateral con ficha, informe y análisis, empleados y registro, clonado, flota y plan con IA. Revisada con capturas en cada cambio |
 
-## Qué falta rellenar en este documento
+## Desviaciones respecto al planteamiento
 
-Este archivo se actualiza según avanza el desarrollo. Antes de la entrega,
-cada fila debe reflejar su estado real y, en la columna Origen, si el
-código fue escrito por el alumno, generado/asistido por IA (y en qué
-grado), o es una librería de software existente (nfcpy, click, etc.).
+| Desviación | Motivo | Consecuencia |
+|---|---|---|
+| PN532 → ACR122U, y `nfcpy` → PC/SC | Evitar electrónica ajena al objetivo; en Windows `nfcpy` y PC/SC no podían convivir | Un único transporte (PC/SC); el lector hace Crypto1 |
+| Nested attack fuera de la asignatura | Necesita acceso en bruto a las tramas y es la pieza de mayor riesgo | Pasa al TFG; se sustituye por análisis de configuración y contenido, que aporta valor defensivo con el hardware disponible |
+| Proxmark3 sin validar | Tras actualizar el bootrom con la versión genérica de Iceman (2026-11-22), la placa (variante AT91SAM7S512 con dos USB) no se detecta en ningún ordenador; con USB no se puede reflashear | Adaptador terminado y con tests; vendedor contactado (garantía de un año). Recuperación posible por JTAG con los ficheros `proxmark3_recovery.bin`. Si vuelve antes del cierre, se valida con salidas reales |
+| Alcance ampliado a "todo NFC" (feedback del profesor) | Pasar de "auditor de MIFARE Classic" a evaluador de tarjetas NFC | Identificación de más tipos, fichas de 125 kHz, inventario DESFire y Proxmark3 como segundo lector |
+| Proveedor de LLM: API de Claude → API compatible con OpenAI (Groq) | El alumno dispone de una clave gratuita | URL, modelo y clave configurables en el `.env` |
 
-Ver [`uso-ia.md`](uso-ia.md) para el detalle de en qué tareas se ha usado
-IA y con qué grado de automatización.
+## Alcance: asignatura frente a TFG
+
+La asignatura cubre lo que **integra y orquesta**: identificación, análisis,
+riesgo, flota, plan con IA, clonado, control de acceso y dos lectores. El TFG
+partirá de esta base para **aportar y evaluar algo propio**: criptoanálisis
+de MIFARE Classic sobre tramas en bruto, autenticación y auditoría completa
+de DESFire con claves propias, análisis de comunicaciones, más familias de
+tarjetas y una metodología de auditoría con evaluación.
+
+## Pendiente antes de la entrega final
+
+- [ ] Captura del análisis de seguridad con una tarjeta Classic real.
+- [ ] Probar el control de acceso con empleados con la cerradura real.
+- [ ] Caso negativo del diccionario (sector con clave propia en una tarjeta de pruebas).
+- [ ] Ultralight/NTAG, si se consigue una tarjeta.
+- [ ] Proxmark3: validar el adaptador si se recupera la placa.
+- [ ] Memoria final y anexo de capturas.
