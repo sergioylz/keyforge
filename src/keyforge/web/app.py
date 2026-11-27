@@ -136,7 +136,12 @@ def create_app() -> Flask:
     # --- Lector: una única conexión durante toda la vida de la app ---
     from keyforge.devices.factory import device_name
 
-    if device_name() == "pm3":
+    sim_mode = device_name() == "sim"
+    if sim_mode:
+        from keyforge.devices.simulated import SimulatedDevice
+
+        reader = SimulatedDevice(initial=os.environ.get("KEYFORGE_SIM_CARD") or None)
+    elif device_name() == "pm3":
         from keyforge.devices.proxmark3 import Proxmark3Device
 
         reader = Proxmark3Device()
@@ -154,7 +159,13 @@ def create_app() -> Flask:
     # --- Cerradura: opcional, solo si hay puerto configurado ---
     lock_port = os.environ.get("KEYFORGE_LOCK_PORT", "").strip()
     lock_device: PhysicalLock | None = None
-    if lock_port:
+    if sim_mode and not lock_port:
+        from keyforge.devices.simulated import SimulatedLock
+
+        lock_device = SimulatedLock()  # type: ignore[assignment]
+        state.lock_device_connected = True
+        state.lock_device_error = None
+    elif lock_port:
         try:
             lock_device = PhysicalLock(port=lock_port)
             lock_device.setup()
@@ -304,6 +315,10 @@ def create_app() -> Flask:
                         "error": state.lock_device_error,
                     },
                     "ai_enabled": _ai_enabled(),
+                    "sim": (
+                        {"cards": reader.cards(), "current": reader.current}
+                        if sim_mode else None
+                    ),
                     "card_present": card_present,
                     "card": state.card if card_present else None,
                     "access": {
@@ -607,6 +622,22 @@ def create_app() -> Flask:
             state.fleet_dumps = []
             state.fleet_last = None
         return jsonify({"ok": True, "message": "Flota vaciada."})
+
+    @app.route("/api/sim/place", methods=["POST"])
+    def api_sim_place():
+        """Modo demo: pone o quita una tarjeta de la mesa de pruebas."""
+        if not sim_mode:
+            return jsonify({"ok": False, "message": "Solo en modo demo (--device sim)."}), 400
+        name = (request.get_json(silent=True) or {}).get("name")
+        with device_lock:
+            if not name:
+                reader.remove()
+                return jsonify({"ok": True, "message": "Tarjeta retirada."})
+            try:
+                reader.place(name)
+            except KeyError:
+                return jsonify({"ok": False, "message": "Tarjeta desconocida."}), 404
+        return jsonify({"ok": True, "message": f"Tarjeta «{name}» sobre el lector."})
 
     @app.route("/api/open", methods=["POST"])
     def api_open():

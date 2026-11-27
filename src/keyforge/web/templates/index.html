@@ -213,6 +213,8 @@
   .access-log .sus { color: var(--warn); }
   .access-log .muted { opacity: .6; }
   h1 .logo { vertical-align: -6px; margin-right: 10px; }
+  .sim-cards { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .sim-cards button.on { border-color: var(--accent); color: var(--accent); background: rgba(57,255,136,.08); }
   .fleet-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; display: grid; gap: 4px; }
   .fleet-list li { overflow-wrap: anywhere; }
   .clone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -299,13 +301,19 @@
       <h1><img class="logo" src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="28" height="28">Key<span>Forge</span> · Control de acceso</h1>
     </header>
     <p class="scope-note">
-      Asigna una tarjeta a la cerradura (solo esa, y solo si autentica, la abre) y clónala
-      desde aquí mismo. La escritura del UID solo funciona en tarjetas magic.
+      Identifica y analiza tarjetas, gestiona quién abre la cerradura, clona tarjetas de
+      prueba y audita una flota. La escritura del UID solo funciona en tarjetas magic.
     </p>
 
     <div class="status-row">
       <span class="pill" id="pill-reader"><span class="dot"></span><span>Lector</span></span>
       <span class="pill" id="pill-lock"><span class="dot"></span><span>Cerradura</span></span>
+    </div>
+
+    <div class="access sim-panel" id="sim-panel" style="display:none;">
+      <h2>Modo demo · mesa de pruebas</h2>
+      <p class="clone-line">Lector y cerradura simulados. Pon una tarjeta de ejemplo sobre el lector:</p>
+      <div class="sim-cards" id="sim-cards"></div>
     </div>
 
     <div class="layout">
@@ -482,6 +490,36 @@
     el.querySelector('span:last-child').textContent = label;
   }
 
+  // --- Modo demo: mesa de pruebas (solo createElement/textContent) ---
+  const simPanel = document.getElementById('sim-panel');
+  const simCards = document.getElementById('sim-cards');
+  function renderSim(sim) {
+    simPanel.style.display = sim ? '' : 'none';
+    if (!sim) return;
+    const key = JSON.stringify(sim);
+    if (simCards.dataset.key === key) return;
+    simCards.dataset.key = key;
+    simCards.replaceChildren();
+    const place = async (name) => {
+      await fetch('/api/sim/place', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name: name }) });
+      refresh();
+    };
+    sim.cards.forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'link-btn' + (sim.current === c.name ? ' on' : '');
+      b.textContent = c.label;
+      b.title = 'UID ' + c.uid;
+      b.addEventListener('click', () => place(c.name));
+      simCards.appendChild(b);
+    });
+    const off = document.createElement('button');
+    off.className = 'link-btn';
+    off.textContent = 'Retirar tarjeta';
+    off.disabled = !sim.current;
+    off.addEventListener('click', () => place(null));
+    simCards.appendChild(off);
+  }
+
   async function refresh() {
     let data;
     try {
@@ -492,8 +530,10 @@
       return;
     }
 
-    setPill(pillReader, data.reader.connected ? 'Lector conectado' : 'Lector desconectado', data.reader.connected ? 'ok' : 'bad');
-    setPill(pillLock, data.lock.connected ? 'Cerradura conectada' : 'Cerradura desconectada', data.lock.connected ? 'ok' : 'bad');
+    const sim = data.sim;
+    setPill(pillReader, data.reader.connected ? (sim ? 'Lector simulado' : 'Lector conectado') : 'Lector desconectado', data.reader.connected ? 'ok' : 'bad');
+    setPill(pillLock, data.lock.connected ? (sim ? 'Cerradura simulada' : 'Cerradura conectada') : 'Cerradura desconectada', data.lock.connected ? 'ok' : 'bad');
+    renderSim(sim);
     openBtn.disabled = !data.lock.connected;
 
     aiEnabled = !!data.ai_enabled;

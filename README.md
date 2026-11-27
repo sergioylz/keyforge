@@ -72,6 +72,21 @@ cp config/.env.example .env    # Windows: copy config\.env.example .env
 El `.env` está ignorado por git. Para ejecutar KeyForge no hace falta ninguna
 clave: la API de IA es opcional (ver más abajo).
 
+## Modo demo (sin hardware)
+
+Para probar KeyForge sin lector ni tarjetas:
+
+```bash
+python -m keyforge.cli --device sim gui
+```
+
+La GUI muestra una «mesa de pruebas» con tarjetas de ejemplo (llavero de
+fábrica, monedero mal configurado, llavero magic CUID, tarjeta NFC con URL,
+DESFire EV1 y tarjeta de pago) y una cerradura simulada. Se puede recorrer
+todo: análisis, empleados, clonado, detección de copias, flota y plan con IA.
+En la CLI, `KEYFORGE_SIM_CARD=<nombre>` elige la tarjeta puesta (por defecto,
+`fabrica`).
+
 ## Uso
 
 ```bash

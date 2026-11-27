@@ -310,7 +310,7 @@ def risk_score(dump: CardDump, access: dict[int, SectorAccess], content: Content
         if key_b:
             parts.append(("Clave B legible", round(5 * key_b / len(access))))
         if any("saldo se puede" in t for a in access.values() for _, t in a.issues):
-            parts.append(("Monedero incrementable con cualquier clave", 10))
+            parts.append(("Monedero incrementable o reescribible con cualquier clave", 25))
     if dump.identity.magic:
         parts.append(("UID regrabable (tarjeta magic)", 5))
     score = min(100, sum(p for _, p in parts))

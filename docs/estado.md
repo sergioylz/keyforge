@@ -7,7 +7,7 @@ Convenciones:
 - **Origen**: Alumno · IA · Software existente (herramienta o librería de terceros)
 - **Validación**: dónde se ha probado (tests con dispositivos simulados, hardware real)
 
-El repositorio tiene 123 tests automatizados que se ejecutan sin hardware
+El repositorio tiene 130 tests automatizados que se ejecutan sin hardware
 (`python -m pytest -q`). El registro detallado del uso de IA está en
 [`uso-ia.md`](uso-ia.md) y la planificación en [`plan.md`](plan.md).
 
@@ -17,7 +17,7 @@ El repositorio tiene 123 tests automatizados que se ejecutan sin hardware
 |---|---|---|---|
 | Abstracción de dispositivo (`devices/base.py`) y selector de lector (`--device`, `KEYFORGE_DEVICE`) | ✅ | Alumno (interfaz) · IA (selector) | Dos implementaciones detrás de la misma interfaz: ACR122U y Proxmark3. El resto de KeyForge no sabe qué lector hay detrás |
 | Lector ACR122U por PC/SC (`devices/acr122u.py`) | ✅ | IA (código) · Alumno (hardware) | Validado con hardware desde el 2026-10-17: UID, ATR, tipo, autenticación, lectura y escritura. Envía también comandos ISO 7816 (`transceive`) para DESFire |
-| Proxmark3 con el cliente Iceman (`devices/proxmark3.py`) | 🔶 | IA (adaptador) · Software existente (cliente Iceman, externo) | Iceman se ejecuta como programa externo, no se incluye en el repo (licencia GPL-3.0). Identificación HF (UID, ATQA, SAK, magic) y LF (EM4100, HID, T5577), y lectura/escritura de bloques Classic. Probado con salidas del cliente aproximadas (`tests/fixtures/pm3/`). **Sin validar con hardware**: la Proxmark dejó de detectarse por USB tras actualizar el bootrom (ver desviaciones) |
+| Proxmark3 con el cliente Iceman (`devices/proxmark3.py`) | 🔶 | IA (adaptador) · Software existente (cliente Iceman, externo) | Iceman se ejecuta como programa externo, no se incluye en el repo (licencia GPL-3.0). Identificación HF (UID, ATQA, SAK, magic) y LF (EM4100, HID, T5577), y lectura/escritura de bloques Classic. Probado con salidas del cliente aproximadas (`tests/fixtures/pm3/`). **Sin validar con hardware**: la Proxmark dejó de detectarse por USB tras actualizar el bootrom y se devolvió (ver desviaciones) |
 | Identificación del tipo de tarjeta | ✅ (Classic, DESFire) · 🔶 (Ultralight/NTAG, LF) | IA (código) · Alumno (hardware) | Classic 1K validada con hardware. ISO 14443-4 validada el 2026-11-23 con una DESFire EV1 real y con una tarjeta de pago propia (correctamente rechazada). Ultralight/NTAG pendiente de una tarjeta; los tipos de 125 kHz necesitan la Proxmark |
 | Ficha defensiva por tipo e informe en Markdown | ✅ | IA (código) · Alumno (revisión) | `core/cardinfo.py`: qué es la tarjeta, vulnerabilidades conocidas, qué hacer y referencias. Classic, Ultralight/NTAG, ISO 14443-4 y tipos de 125 kHz. CLI `read --report` y botón de la GUI |
 | Resumen del informe con IA (hito 6) | ✅ | IA | `ai/report.py`, API compatible con OpenAI (Groq, `openai/gpt-oss-20b`). Solo recibe datos del catálogo, nunca UID ni contenido. Validado por el alumno con la API real el 2026-10-25 |
@@ -31,6 +31,7 @@ El repositorio tiene 123 tests automatizados que se ejecutan sin hardware
 | Auditoría de flota | ✅ | Alumno (lógica) · IA (CLI y GUI) | Modo automático en la GUI (empezar, acercar tarjetas, detener). Validada con las 10 piezas CUID reales el 2026-10-25. Ahora muestra el riesgo por tarjeta y de la flota, y genera el plan de remediación |
 | Control de acceso con empleados | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (idea) | `access.py`: varias tarjetas con titular y permiso, registro de accesos, detección de posibles copias (UID de un empleado sin su secreto, o contenido válido con otro UID) y revocación por tarjeta. Gestión desde la GUI. Compatible con el fichero antiguo de una sola tarjeta. Probado con lector simulado; pendiente de probar con la cerradura |
 | Validación física (Arduino + relé + cerradura) | ✅ | IA (código) · Alumno (hardware) | Circuito montado y validado; la cerradura abre solo tras verificar el secreto de la tarjeta |
+| Modo demo sin hardware (`--device sim`) | ✅ | IA | Lector y cerradura simulados con seis tarjetas de ejemplo en una mesa de pruebas de la GUI. Permite probar todas las funciones sin hardware |
 | Interfaz gráfica (Flask, estilo terminal) | ✅ | IA | Lectura en vivo, panel lateral con ficha, informe y análisis, empleados y registro, clonado, flota y plan con IA. Revisada con capturas en cada cambio |
 
 ## Desviaciones respecto al planteamiento
@@ -39,7 +40,7 @@ El repositorio tiene 123 tests automatizados que se ejecutan sin hardware
 |---|---|---|
 | PN532 → ACR122U, y `nfcpy` → PC/SC | Evitar electrónica ajena al objetivo; en Windows `nfcpy` y PC/SC no podían convivir | Un único transporte (PC/SC); el lector hace Crypto1 |
 | Nested attack fuera de la asignatura | Necesita acceso en bruto a las tramas y es la pieza de mayor riesgo | Pasa al TFG; se sustituye por análisis de configuración y contenido, que aporta valor defensivo con el hardware disponible |
-| Proxmark3 sin validar | Tras actualizar el bootrom con la versión genérica de Iceman (2026-11-22), la placa (variante AT91SAM7S512 con dos USB) no se detecta en ningún ordenador; con USB no se puede reflashear | Adaptador terminado y con tests; vendedor contactado (garantía de un año). Recuperación posible por JTAG con los ficheros `proxmark3_recovery.bin`. Si vuelve antes del cierre, se valida con salidas reales |
+| Proxmark3 sin validar | Tras actualizar el bootrom con la versión genérica de Iceman (2026-11-22), la placa (variante AT91SAM7S512 con dos USB) dejó de detectarse por USB en dos ordenadores | Se devolvió al vendedor. El adaptador queda terminado y con tests; su validación con hardware pasa al TFG, con una Proxmark3 nueva |
 | Alcance ampliado a "todo NFC" (feedback del profesor) | Pasar de "auditor de MIFARE Classic" a evaluador de tarjetas NFC | Identificación de más tipos, fichas de 125 kHz, inventario DESFire y Proxmark3 como segundo lector |
 | Proveedor de LLM: API de Claude → API compatible con OpenAI (Groq) | El alumno dispone de una clave gratuita | URL, modelo y clave configurables en el `.env` |
 
@@ -58,5 +59,4 @@ tarjetas y una metodología de auditoría con evaluación.
 - [ ] Probar el control de acceso con empleados con la cerradura real.
 - [ ] Caso negativo del diccionario (sector con clave propia en una tarjeta de pruebas).
 - [ ] Ultralight/NTAG, si se consigue una tarjeta.
-- [ ] Proxmark3: validar el adaptador si se recupera la placa.
 - [ ] Memoria final y anexo de capturas.

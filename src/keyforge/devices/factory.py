@@ -9,7 +9,7 @@ import os
 
 from keyforge.devices.base import NFCDevice
 
-DEVICES = ("acr122u", "pm3")
+DEVICES = ("acr122u", "pm3", "sim")
 
 
 def device_name() -> str:
@@ -21,6 +21,10 @@ def device_name() -> str:
 
 def open_device(name: str | None = None) -> NFCDevice:
     name = (name or device_name()).lower()
+    if name == "sim":
+        from keyforge.devices.simulated import from_env
+
+        return from_env()
     if name == "pm3":
         from keyforge.devices.proxmark3 import Proxmark3Device
 
