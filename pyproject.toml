@@ -4,9 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "keyforge"
-version = "0.1.0"
-description = "Auditoría y clonado de tarjetas MIFARE Classic con estrategia de ataque asistida por IA"
+version = "1.0.0"
+description = "Auditoría de tarjetas NFC de control de acceso: identificación, análisis, riesgo, flota y plan de remediación con IA"
+readme = "README.md"
 requires-python = ">=3.10"
+license = { text = "Uso académico y de laboratorio autorizado" }
+dependencies = [
+    "click>=8.1",
+    "flask>=3.0",
+    "python-dotenv>=1.0",
+    "pyserial>=3.5",
+]
+
+[project.optional-dependencies]
+# Lector ACR122U por PC/SC. En Linux necesita pcscd y libpcsclite (ver README).
+# Sin este extra funcionan el modo demo (--device sim) y la Proxmark3.
+lector = ["pyscard>=2.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+keyforge = "keyforge.cli.main:cli"
 
 [tool.setuptools.packages.find]
 where = ["src"]

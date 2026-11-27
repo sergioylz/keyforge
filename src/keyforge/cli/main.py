@@ -33,7 +33,7 @@ _POLL_RETRY_SECONDS = 0.3
     "--device",
     type=click.Choice(DEVICES),
     default=None,
-    help="Lector a usar: acr122u (por defecto) o pm3 (Proxmark3). También KEYFORGE_DEVICE en el .env.",
+    help="Lector: acr122u (por defecto), pm3 (Proxmark3) o sim (modo demo sin hardware). También KEYFORGE_DEVICE en el .env.",
 )
 def cli(device: str | None) -> None:
     """KeyForge — auditoría de tarjetas NFC de control de acceso."""

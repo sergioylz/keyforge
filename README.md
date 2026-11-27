@@ -54,7 +54,24 @@ ataque no depende del lector concreto y se podrá añadir una Proxmark3.
 - Tarjetas MIFARE Classic 1K de prueba y tarjetas magic CUID (bloque 0 regrabable) como destino de clonado.
 - Opcional, para la cerradura: Arduino + módulo relé 5 V + cerradura 12 V ([`hardware/README.md`](hardware/README.md)).
 
-## Instalación
+## Instalación en Linux (Kali, Debian, Ubuntu)
+
+KeyForge se instala como un comando, `keyforge`:
+
+```bash
+git clone https://github.com/sergioylz/keyforge.git
+cd keyforge
+./scripts/install-linux.sh      # pregunta antes de cada paso que usa sudo
+keyforge --device sim gui       # modo demo, en http://127.0.0.1:5000
+```
+
+El script instala `pcscd` y `libpcsclite-dev` (necesarios para el ACR122U),
+puede bloquear los módulos del kernel `pn533`, que capturan el lector y no
+dejan que lo use `pcscd`, e instala KeyForge con `pipx`. Solo para el modo
+demo basta con `pipx install .`. Con el lector conectado, `pcsc_scan`
+comprueba que el sistema lo ve.
+
+## Instalación en Windows
 
 Requiere Python 3.10 o superior (en Windows, 3.12 o 3.13: `pyscard` no tiene
 paquete para 3.14).
@@ -64,8 +81,7 @@ git clone <url-de-este-repo>
 cd keyforge
 python3 -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
+pip install -e ".[lector]"
 cp config/.env.example .env    # Windows: copy config\.env.example .env
 ```
 
@@ -77,7 +93,7 @@ clave: la API de IA es opcional (ver más abajo).
 Para probar KeyForge sin lector ni tarjetas:
 
 ```bash
-python -m keyforge.cli --device sim gui
+keyforge --device sim gui
 ```
 
 La GUI muestra una «mesa de pruebas» con tarjetas de ejemplo (llavero de
@@ -90,23 +106,23 @@ En la CLI, `KEYFORGE_SIM_CARD=<nombre>` elige la tarjeta puesta (por defecto,
 ## Uso
 
 ```bash
-python -m keyforge.cli read                      # identifica la tarjeta y muestra su ficha
-python -m keyforge.cli read --report [--ai]      # además guarda reports/<uid>.md
-python -m keyforge.cli attack [--plan]           # recupera claves (diccionario) y, con --plan, plan de remediación
-python -m keyforge.cli analyze                   # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario sin claves
-python -m keyforge.cli clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
-python -m keyforge.cli randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
-python -m keyforge.cli fleet-audit --cards 10 [--plan]  # claves reutilizadas entre tarjetas y plan con IA
-python -m keyforge.cli llm-models                # lista los modelos de tu API de IA
-python -m keyforge.cli gui                       # GUI en http://127.0.0.1:5000
-python -m keyforge.cli --device pm3 read         # cualquier comando con la Proxmark3
+keyforge read                      # identifica la tarjeta y muestra su ficha
+keyforge read --report [--ai]      # además guarda reports/<uid>.md
+keyforge attack [--plan]           # recupera claves (diccionario) y, con --plan, plan de remediación
+keyforge analyze                   # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario sin claves
+keyforge clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
+keyforge randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
+keyforge fleet-audit --cards 10 [--plan]  # claves reutilizadas entre tarjetas y plan con IA
+keyforge llm-models                # lista los modelos de tu API de IA
+keyforge gui                       # GUI en http://127.0.0.1:5000
+keyforge --device pm3 read         # cualquier comando con la Proxmark3
 ```
 
 Para usar la Proxmark3, instala el cliente Iceman, comprueba que conecta y
 pon en tu `.env` `KEYFORGE_PM3_PATH` (ruta al ejecutable) y `KEYFORGE_PM3_PORT`
 (por ejemplo `COM5`). `KEYFORGE_DEVICE=pm3` la deja como lector por defecto.
 
-Cada comando admite `--help`.
+Cada comando admite `--help`. `python -m keyforge` equivale a `keyforge`.
 
 ### Resumen con IA (opcional)
 
