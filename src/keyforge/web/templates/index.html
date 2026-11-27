@@ -368,6 +368,7 @@
         <button class="open-btn" id="fleet-start-btn">Empezar auditoría</button>
         <button class="open-btn" id="fleet-stop-btn" style="display:none;">Detener y ver resumen</button>
         <button class="link-btn" id="fleet-plan-btn" style="display:none;">Plan de remediación</button>
+        <button class="link-btn" id="fleet-report-btn" style="display:none;">Informe HTML</button>
         <button class="link-btn" id="fleet-reset-btn" style="display:none;">Vaciar</button>
       </div>
       <ul class="fleet-list" id="fleet-list"></ul>
@@ -690,6 +691,7 @@
   const fleetResetBtn = document.getElementById('fleet-reset-btn');
   const fleetPlanBtn = document.getElementById('fleet-plan-btn');
   const fleetPlanOut = document.getElementById('fleet-plan-out');
+  const fleetReportBtn = document.getElementById('fleet-report-btn');
   const fleetList = document.getElementById('fleet-list');
   const fleetVerdict = document.getElementById('fleet-verdict');
   function renderFleet(fleet) {
@@ -698,6 +700,7 @@
     fleetStopBtn.style.display = f.active ? '' : 'none';
     fleetResetBtn.style.display = (!f.active && f.cards.length) ? '' : 'none';
     fleetPlanBtn.style.display = (!f.active && f.cards.length) ? '' : 'none';
+    fleetReportBtn.style.display = fleetPlanBtn.style.display;
     fleetPlanBtn.textContent = aiEnabled ? 'Plan de remediación (con IA)' : 'Plan de remediación';
     if (f.active || !f.cards.length) fleetPlanOut.textContent = '';
     fleetList.textContent = '';
@@ -742,6 +745,17 @@
       else { fleetPlanOut.textContent = data.message; }
     } catch (e) { fleetPlanOut.textContent = 'No se pudo contactar con el backend.'; }
     fleetPlanBtn.disabled = false;
+  });
+
+  fleetReportBtn.addEventListener('click', async () => {
+    fleetReportBtn.disabled = true;
+    try {
+      const r = await fetch('/api/fleet/report', { method: 'POST' });
+      const data = await r.json();
+      if (data.ok) { window.open(data.url, '_blank', 'noopener'); }
+      else { fleetPlanOut.textContent = data.message; }
+    } catch (e) { fleetPlanOut.textContent = 'No se pudo contactar con el backend.'; }
+    fleetReportBtn.disabled = false;
   });
 
   refresh();

@@ -226,6 +226,30 @@ def test_fleet_plan_after_stop(client, tmp_path, monkeypatch):
     assert list(tmp_path.glob("plan-flota-*.md"))
 
 
+def test_fleet_html_report(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path))
+    assert client.post("/api/fleet/report").status_code == 400  # flota vacía
+    client.post("/api/fleet/start")
+    _present(client, "aaaa")
+    _present(client, "bbbb")
+    client.post("/api/fleet/stop")
+    data = client.post("/api/fleet/report").get_json()
+    assert data["ok"] and data["url"].startswith("/reports/informe-")
+    page = client.get(data["url"])
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert "<!DOCTYPE html>" in text and "Auditoría de 2 tarjetas" in text
+    assert "Claves reutilizadas en la flota" in text
+    assert "<script" not in text  # autocontenido y sin código
+
+
+def test_reports_route_only_serves_reports(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path))
+    (tmp_path / "plan-flota-1.md").write_text("secreto")
+    assert client.get("/reports/plan-flota-1.md").status_code == 404
+    assert client.get("/reports/..%2F.env").status_code == 404
+
+
 def test_analyze_desfire_from_gui(client, tmp_path, monkeypatch):
     from keyforge.core.models import CardIdentity, CardType
     from tests.test_desfire import FakeDesfire

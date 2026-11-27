@@ -24,7 +24,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 
 from keyforge.core.models import CardType
 
@@ -75,6 +75,7 @@ class AppState:
     fleet_busy: bool = False
     fleet_rearm: bool = False  # la tarjeta que ya está puesta debe contar al empezar
     fleet_last: dict | None = None  # {"ok", "message"} del último evento
+    fleet_plan_md: str | None = None  # último plan generado (para el informe HTML)
 
 
 def _ficha_dict(identity) -> dict:
@@ -580,6 +581,7 @@ def create_app() -> Flask:
         """Empieza una auditoría: cada tarjeta nueva que se acerque se audita sola."""
         with state.lock:
             state.fleet_dumps = []
+            state.fleet_plan_md = None
             state.fleet_active = True
             state.fleet_rearm = True
             state.fleet_last = {"ok": True, "message": "Auditoría en marcha: ve acercando las tarjetas."}
@@ -615,13 +617,56 @@ def create_app() -> Flask:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         path = out_dir / f"plan-flota-{stamp}.md"
         path.write_text(markdown, encoding="utf-8")
+        with state.lock:
+            state.fleet_plan_md = markdown
         return jsonify({"ok": True, "markdown": markdown, "path": str(path), "ai_error": result.ai_error})
+
+    @app.route("/api/fleet/report", methods=["POST"])
+    def api_fleet_report():
+        """Informe de auditoría en un único HTML: plan de la flota (el último
+        generado, o uno sin IA si no se pidió), empleados y registro de accesos."""
+        from keyforge.ai.strategy import plan as make_plan, render_markdown as plan_md
+        from keyforge.report_html import build_report
+
+        with state.lock:
+            dumps = list(state.fleet_dumps)
+            active = state.fleet_active
+            markdown = state.fleet_plan_md
+        if active:
+            return jsonify({"ok": False, "message": "Detén la auditoría antes de generar el informe."}), 409
+        if not dumps:
+            return jsonify({"ok": False, "message": "No hay tarjetas auditadas en la flota."}), 400
+        if not markdown:
+            markdown = plan_md(make_plan(dumps, use_ai=False))
+        html_doc = build_report(
+            f"Auditoría de {len(dumps)} tarjetas",
+            markdown,
+            device=device_name(),
+            cards=access.cards(),
+            log=access.log(50),
+        )
+        out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        name = f"informe-{datetime.now().strftime('%Y%m%d-%H%M%S')}.html"
+        (out_dir / name).write_text(html_doc, encoding="utf-8")
+        return jsonify({"ok": True, "path": str(out_dir / name), "url": f"/reports/{name}"})
+
+    @app.route("/reports/<name>")
+    def serve_report(name: str):
+        # Solo los informes HTML generados aquí; nada más de la carpeta.
+        import re as _re
+
+        if not _re.fullmatch(r"informe-\d{8}-\d{6}\.html", name):
+            abort(404)
+        out_dir = Path(os.environ.get("KEYFORGE_REPORTS_DIR", "reports")).resolve()
+        return send_from_directory(out_dir, name)
 
     @app.route("/api/fleet/reset", methods=["POST"])
     def api_fleet_reset():
         with state.lock:
             state.fleet_dumps = []
             state.fleet_last = None
+            state.fleet_plan_md = None
         return jsonify({"ok": True, "message": "Flota vaciada."})
 
     @app.route("/api/sim/place", methods=["POST"])

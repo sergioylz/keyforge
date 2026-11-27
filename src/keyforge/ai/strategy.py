@@ -212,7 +212,7 @@ def findings(facts: AuditFacts) -> list[Finding]:
         out.append(Finding(
             "alta",
             "Monedero modificable con cualquier clave",
-            f"{facts.insecure_wallets} bloques con formato de saldo se pueden incrementar o reescribir con cualquiera de las dos claves.",
+            (f"1 bloque con formato de saldo se puede" if facts.insecure_wallets == 1 else f"{facts.insecure_wallets} bloques con formato de saldo se pueden") + " incrementar o reescribir con cualquiera de las dos claves.",
             "Configurar los bits de acceso para que solo la clave B (de la máquina de recarga) pueda incrementar, y validar el saldo en el servidor.",
         ))
     if facts.sectors_transport_config:
@@ -247,7 +247,7 @@ def findings(facts: AuditFacts) -> list[Finding]:
         out.append(Finding(
             "media",
             "Tarjetas con UID regrabable en la flota",
-            f"{facts.magic_cards} tarjetas son de tipo magic (UID modificable).",
+            ("1 tarjeta es" if facts.magic_cards == 1 else f"{facts.magic_cards} tarjetas son") + " de tipo magic (UID modificable).",
             "Revisar su origen: en un sistema real suelen indicar una copia.",
         ))
     closed = facts.sectors_total - facts.sectors_open

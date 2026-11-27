@@ -59,3 +59,4 @@ añadirse a la tabla anterior con fecha, qué se pidió, qué grado de
 automatización tuvo, y qué validación/corrección hizo el alumno sobre lo
 generado — especialmente los errores detectados en código generado por
 IA y cómo se corrigieron, que pide explícitamente el enunciado.
+| 2026-11-27 | Informe de auditoría en un único HTML autocontenido (plan de la flota, hallazgos, análisis por tarjeta, empleados y registro de accesos): botón «Informe HTML» en la GUI, ruta `/reports/` y opción `fleet-audit --html` en la CLI | Claude | 3 — Generación de bloque, a petición del alumno | Revisado: todo el texto (datos de tarjetas, salida del LLM) se escapa con `html.escape`, el HTML no carga nada externo ni lleva scripts, y la ruta solo sirve ficheros `informe-*.html` (tests de escape y de que no se sirven otros ficheros). 139/139 tests y comprobado visualmente en modo demo |

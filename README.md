@@ -112,7 +112,7 @@ keyforge attack [--plan]           # recupera claves (diccionario) y, con --plan
 keyforge analyze                   # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario sin claves
 keyforge clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
 keyforge randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
-keyforge fleet-audit --cards 10 [--plan]  # claves reutilizadas entre tarjetas y plan con IA
+keyforge fleet-audit --cards 10 [--plan] [--html]  # claves reutilizadas, plan con IA e informe HTML
 keyforge llm-models                # lista los modelos de tu API de IA
 keyforge gui                       # GUI en http://127.0.0.1:5000
 keyforge --device pm3 read         # cualquier comando con la Proxmark3

@@ -324,13 +324,15 @@ def llm_models() -> None:
     help="Número de sectores por tarjeta (16 en MIFARE Classic 1K, 40 en 4K)",
 )
 @click.option("--plan", "show_plan", is_flag=True, help="Muestra además el plan de remediación (reglas + IA si está configurada).")
-def fleet_audit(cards: int, sectors: int, show_plan: bool) -> None:
+@click.option("--html", "html_report", is_flag=True, help="Guarda además el informe completo en un HTML (implica --plan).")
+def fleet_audit(cards: int, sectors: int, show_plan: bool, html_report: bool) -> None:
     """Audita varias tarjetas en secuencia y busca claves reutilizadas.
 
     Reutiliza `attack_card` tarjeta a tarjeta (mismo motor que el
     comando `attack`) y al final compara las claves recuperadas con
     `fleet.audit.audit_fleet`.
     """
+    show_plan = show_plan or html_report
     dumps = []
     with open_device() as device:
         for i in range(cards):
@@ -359,10 +361,10 @@ def fleet_audit(cards: int, sectors: int, show_plan: bool) -> None:
     else:
         click.echo("No se ha detectado reutilización de claves entre estas tarjetas.")
     if show_plan:
-        _print_plan(dumps)
+        _print_plan(dumps, html_report=html_report)
 
 
-def _print_plan(dumps) -> None:
+def _print_plan(dumps, html_report: bool = False) -> None:
     """Imprime el plan de remediación y lo guarda en reports/."""
     import os
     from datetime import datetime
@@ -378,6 +380,17 @@ def _print_plan(dumps) -> None:
     out = out_dir / f"plan-{datetime.now().strftime('%Y%m%d-%H%M%S')}.md"
     out.write_text(markdown, encoding="utf-8")
     click.echo(f"Plan guardado en {out}")
+    if html_report:
+        from keyforge.access import AccessController
+        from keyforge.devices.factory import device_name
+        from keyforge.report_html import build_report
+
+        access = AccessController()
+        page = build_report(f"Auditoría de {len(dumps)} tarjetas", markdown, device=device_name(),
+                            cards=access.cards(), log=access.log(50))
+        html_out = out_dir / f"informe-{datetime.now().strftime('%Y%m%d-%H%M%S')}.html"
+        html_out.write_text(page, encoding="utf-8")
+        click.echo(f"Informe HTML guardado en {html_out}")
 
 
 @cli.command("gui")
