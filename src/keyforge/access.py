@@ -98,7 +98,8 @@ class AccessController:
         """Tarjetas registradas, sin claves ni huellas (para la GUI)."""
         return [
             {"uid": uid, "holder": c.get("holder", "Sin nombre"), "allowed": c.get("allowed", True),
-             "check_uid": c.get("check_uid", True)}
+             "check_uid": c.get("check_uid", True), "rolling": c.get("rolling", False),
+             "uses": c.get("uses", 0)}
             for uid, c in self._load()["cards"].items()
         ]
 
@@ -132,6 +133,7 @@ class AccessController:
         check_uid: bool = True,
         holder: str = "",
         allowed: bool = True,
+        rolling: bool = False,
     ) -> None:
         """Registra `identity` a nombre de `holder`.
 
@@ -167,6 +169,7 @@ class AccessController:
             "holder": holder.strip()[:60] or "Sin nombre",
             "allowed": allowed,
             "check_uid": check_uid,
+            "rolling": rolling,
             "sector": SECRET_SECTOR,
             "block": SECRET_BLOCK,
             "key": key.hex(),
@@ -182,14 +185,42 @@ class AccessController:
             block = device.read_block(record["block"])
         except Exception as exc:  # noqa: BLE001
             return False, f"Error leyendo la tarjeta: {exc}"
-        if not hmac.compare_digest(hashlib.sha256(block).hexdigest(), record["secret_sha256"]):
-            return False, "El secreto de la tarjeta no coincide (posible copia)."
-        return True, ""
+        digest = hashlib.sha256(block).hexdigest()
+        if hmac.compare_digest(digest, record["secret_sha256"]):
+            return True, ""
+        prev = record.get("prev_sha256")
+        if prev and hmac.compare_digest(digest, prev):
+            return False, (
+                "Secreto de una generación anterior: otra tarjeta con estos datos abrió después "
+                "(posible copia en uso)."
+            )
+        return False, "El secreto de la tarjeta no coincide (posible copia)."
+
+    def _roll_secret(self, device: NFCDevice, record: dict) -> bool:
+        """Secreto rotatorio: tras un acceso concedido escribe un secreto nuevo
+        en la tarjeta y guarda su huella. El servidor solo cambia la huella si
+        la escritura se ha verificado; si falla, se mantiene la anterior."""
+        secret = secrets.token_bytes(16)
+        try:
+            if not device.authenticate(record["sector"], bytes.fromhex(record["key"]), record["key_type"]):
+                return False
+            device.write_block(record["block"], secret)
+            if device.read_block(record["block"]) != secret:
+                return False
+        except Exception:  # noqa: BLE001
+            return False
+        record["prev_sha256"] = record["secret_sha256"]
+        record["secret_sha256"] = hashlib.sha256(secret).hexdigest()
+        record["uses"] = record.get("uses", 0) + 1
+        return True
 
     def verify(self, device: NFCDevice, identity: CardIdentity, *, record_log: bool = True) -> AccessDecision:
         """Decide si la tarjeta presente puede abrir la cerradura y lo anota."""
         data = self._load()
+        before = json.dumps(data["cards"], sort_keys=True)
         decision = self._decide(device, identity, data)
+        if not record_log and json.dumps(data["cards"], sort_keys=True) != before:
+            self._save(data)
         if record_log and data["cards"]:
             data["log"].append({
                 "time": datetime.now().isoformat(timespec="seconds"),
@@ -217,6 +248,10 @@ class AccessController:
                 return AccessDecision(False, why, holder, suspicious)
             if not record.get("allowed", True):
                 return AccessDecision(False, f"{holder} no tiene permiso para abrir.", holder)
+            if record.get("rolling") and not self._roll_secret(device, record):
+                return AccessDecision(
+                    True, f"Acceso concedido a {holder} (no se pudo renovar el secreto; se mantiene el anterior).", holder
+                )
             return AccessDecision(True, f"Acceso concedido a {holder}.", holder)
 
         # UID desconocido: en los registros que no exigen UID, un clon
@@ -230,6 +265,8 @@ class AccessController:
                 holder = rec.get("holder", "Sin nombre")
                 if not rec.get("allowed", True):
                     return AccessDecision(False, f"{holder} no tiene permiso para abrir.", holder)
+                if rec.get("rolling"):
+                    self._roll_secret(device, rec)
                 return AccessDecision(
                     True, f"Acceso concedido a {holder} por contenido (UID distinto: podría ser una copia).",
                     holder, suspicious=True,
@@ -281,6 +318,7 @@ class AccessController:
             raise AssignmentError(f"No se pudo escribir el secreto nuevo: {exc}") from exc
 
         record["secret_sha256"] = hashlib.sha256(secret).hexdigest()
+        record.pop("prev_sha256", None)
         self._save(data)
 
     def clear(self) -> None:

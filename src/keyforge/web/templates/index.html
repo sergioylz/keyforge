@@ -336,6 +336,7 @@
       <div class="emp-form">
         <input type="text" id="holder-input" maxlength="60" placeholder="Nombre del titular" autocomplete="off">
         <label class="check"><input type="checkbox" id="allowed-input" checked> Puede abrir la cerradura</label>
+        <label class="check"><input type="checkbox" id="rolling-input" checked> Secreto rotatorio: cambia en cada acceso y delata las copias en uso</label>
         <label class="check" id="uid-check-label"><input type="checkbox" id="check-uid" checked> Exigir también el UID (un clon con otro UID no abriría)</label>
       </div>
       <button class="open-btn" id="assign-btn" disabled>Registrar la tarjeta puesta</button>
@@ -418,6 +419,7 @@
   const checkUid = document.getElementById('check-uid');
   const holderInput = document.getElementById('holder-input');
   const allowedInput = document.getElementById('allowed-input');
+  const rollingInput = document.getElementById('rolling-input');
   const empList = document.getElementById('emp-list');
   const accessLog = document.getElementById('access-log');
 
@@ -438,7 +440,7 @@
     cards.forEach(c => {
       const li = document.createElement('li');
       const who = document.createElement('span'); who.className = 'who';
-      who.textContent = '> ' + c.holder + ' · ' + c.uid + (c.check_uid ? '' : ' · solo secreto');
+      who.textContent = '> ' + c.holder + ' · ' + c.uid + (c.check_uid ? '' : ' · solo secreto') + (c.rolling ? ' · rotatorio (' + c.uses + (c.uses === 1 ? ' uso)' : ' usos)') : '');
       const tag = document.createElement('span'); tag.className = 'tag ' + (c.allowed ? 'ok' : 'no');
       tag.textContent = c.allowed ? 'puede abrir' : 'bloqueada';
       const toggle = document.createElement('button'); toggle.className = 'link-btn';
@@ -626,7 +628,7 @@
     if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará registrada a nombre de ' + holder + '. ¿Continuar?')) { refresh(); return; }
     try {
       const res = await fetch('/api/assign', { method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ check_uid: checkUid.checked, holder: holder, allowed: allowedInput.checked }) });
+        body: JSON.stringify({ check_uid: checkUid.checked, holder: holder, allowed: allowedInput.checked, rolling: rollingInput.checked }) });
       const data = await res.json();
       assignMessage = { ok: data.ok, text: data.message };
       if (data.ok) { holderInput.value = ''; allowedInput.checked = true; }

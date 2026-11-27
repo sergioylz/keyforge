@@ -7,7 +7,7 @@ Convenciones:
 - **Origen**: Alumno · IA · Software existente (herramienta o librería de terceros)
 - **Validación**: dónde se ha probado (tests con dispositivos simulados, hardware real)
 
-El repositorio tiene 130 tests automatizados que se ejecutan sin hardware
+El repositorio tiene 134 tests automatizados que se ejecutan sin hardware
 (`python -m pytest -q`). El registro detallado del uso de IA está en
 [`uso-ia.md`](uso-ia.md) y la planificación en [`plan.md`](plan.md).
 
@@ -29,7 +29,7 @@ El repositorio tiene 130 tests automatizados que se ejecutan sin hardware
 | Volcado y clonado | ✅ | IA (código) · Alumno (hardware) | `clone.py`, CLI `clone` y GUI. Validado con hardware: copia de contenido (2026-10-17) y clonado con UID en tarjetas magic CUID (2026-10-25), escribiendo el bloque 0 al final y verificando tras reconectar |
 | Revocar copias y reiniciar tarjetas de prueba | ✅ | IA | Validado con hardware el 2026-10-25. Revocar renueva el secreto de la tarjeta puesta; reiniciar escribe datos aleatorios y, en magic, un UID nuevo |
 | Auditoría de flota | ✅ | Alumno (lógica) · IA (CLI y GUI) | Modo automático en la GUI (empezar, acercar tarjetas, detener). Validada con las 10 piezas CUID reales el 2026-10-25. Ahora muestra el riesgo por tarjeta y de la flota, y genera el plan de remediación |
-| Control de acceso con empleados | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (idea) | `access.py`: varias tarjetas con titular y permiso, registro de accesos, detección de posibles copias (UID de un empleado sin su secreto, o contenido válido con otro UID) y revocación por tarjeta. Gestión desde la GUI. Compatible con el fichero antiguo de una sola tarjeta. Probado con lector simulado; pendiente de probar con la cerradura |
+| Control de acceso con empleados | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (idea) | `access.py`: varias tarjetas con titular y permiso, registro de accesos, detección de posibles copias (UID de un empleado sin su secreto, o contenido válido con otro UID), revocación por tarjeta y **secreto rotatorio** opcional: cambia en cada acceso, de modo que si se usan una tarjeta y su copia, la segunda se rechaza como «posible copia en uso», aunque el clon tenga el mismo UID. Gestión desde la GUI. Compatible con el fichero antiguo de una sola tarjeta. Probado con lector simulado; pendiente de probar con la cerradura |
 | Validación física (Arduino + relé + cerradura) | ✅ | IA (código) · Alumno (hardware) | Circuito montado y validado; la cerradura abre solo tras verificar el secreto de la tarjeta |
 | Modo demo sin hardware (`--device sim`) | ✅ | IA | Lector y cerradura simulados con seis tarjetas de ejemplo en una mesa de pruebas de la GUI. Permite probar todas las funciones sin hardware |
 | Interfaz gráfica (Flask, estilo terminal) | ✅ | IA | Lectura en vivo, panel lateral con ficha, informe y análisis, empleados y registro, clonado, flota y plan con IA. Revisada con capturas en cada cambio |

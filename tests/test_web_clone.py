@@ -257,7 +257,7 @@ def test_employees_permissions_and_log_from_gui(client):
     assert client.post("/api/assign", json={"holder": ""}).status_code == 400  # falta el nombre
     assert client.post("/api/assign", json={"holder": "Ana", "allowed": False}).get_json()["ok"]
     status = client.get("/api/status").get_json()["access"]
-    assert status["cards"] == [{"uid": "aaaa", "holder": "Ana", "allowed": False, "check_uid": True}]
+    assert status["cards"] == [{"uid": "aaaa", "holder": "Ana", "allowed": False, "check_uid": True, "rolling": False, "uses": 0}]
     assert client.post("/api/cards/aaaa/allowed", json={"allowed": True}).get_json()["ok"]
     assert client.get("/api/status").get_json()["access"]["cards"][0]["allowed"] is True
     assert client.delete("/api/cards/aaaa").get_json()["ok"]

@@ -206,3 +206,47 @@ def test_rotate_without_assignment_fails(access):
     card = _FakeCard()
     with pytest.raises(AssignmentError):
         access.rotate(card, card.identity())
+
+
+def test_rolling_secret_changes_on_every_access(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), holder="Ana", rolling=True)
+    first = card.blocks[4]
+    assert access.verify(card, card.identity()).granted
+    second = card.blocks[4]
+    assert access.verify(card, card.identity()).granted
+    assert first != second != card.blocks[4]
+    assert access.cards()[0]["uses"] == 2 and access.cards()[0]["rolling"]
+
+
+def test_rolling_secret_detects_a_clone_used_after_cloning(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), holder="Ana", rolling=True)
+    clone = _FakeCard(uid=card.uid, blocks=card.blocks)  # copia exacta, UID incluido
+    assert access.verify(clone, clone.identity()).granted   # el clon se usa primero...
+    decision = access.verify(card, card.identity())         # ...y la original queda atrás
+    assert not decision.granted and decision.suspicious
+    assert "generación anterior" in decision.reason
+
+
+def test_rolling_secret_original_first_blocks_the_clone(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), holder="Ana", rolling=True)
+    clone = _FakeCard(uid=card.uid, blocks=card.blocks)
+    assert access.verify(card, card.identity()).granted
+    decision = access.verify(clone, clone.identity())
+    assert not decision.granted and decision.suspicious
+
+
+def test_failed_rotation_keeps_the_old_secret(access):
+    card = _FakeCard()
+    access.assign(card, card.identity(), holder="Ana", rolling=True)
+
+    def broken_write(block, data):
+        raise RuntimeError("tarjeta retirada")
+
+    card.write_block = broken_write
+    decision = access.verify(card, card.identity())
+    assert decision.granted and "no se pudo renovar" in decision.reason
+    del card.write_block
+    assert access.verify(card, card.identity()).granted  # el secreto antiguo sigue valiendo

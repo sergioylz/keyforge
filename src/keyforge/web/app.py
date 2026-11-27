@@ -353,6 +353,7 @@ def create_app() -> Flask:
                 access.assign(
                     reader, identity, check_uid=bool(body.get("check_uid", True)),
                     holder=holder, allowed=bool(body.get("allowed", True)),
+                    rolling=bool(body.get("rolling", False)),
                 )
             except AlreadyAssignedError as exc:
                 return jsonify({"ok": False, "message": str(exc)}), 409
