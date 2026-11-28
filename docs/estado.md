@@ -1,6 +1,6 @@
 # Estado del desarrollo
 
-Última actualización: 2026-11-23
+Última actualización: 2026-11-29
 
 Convenciones:
 - **Estado**: ✅ Completado · 🔶 En curso o pendiente de validar con hardware · ⬜ Pendiente / fuera de alcance
@@ -58,7 +58,8 @@ tarjetas y una metodología de auditoría con evaluación.
 ## Pendiente antes de la entrega final
 
 - [ ] Captura del análisis de seguridad con una tarjeta Classic real.
+- [ ] Securizar y restaurar un llavero de laboratorio con el lector real.
 - [ ] Probar el control de acceso con empleados con la cerradura real.
 - [ ] Caso negativo del diccionario (sector con clave propia en una tarjeta de pruebas).
 - [ ] Ultralight/NTAG, si se consigue una tarjeta.
-- [ ] Memoria final y anexo de capturas.
+- [x] Memoria final (falta el anexo de capturas).

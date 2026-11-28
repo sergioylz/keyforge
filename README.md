@@ -69,7 +69,9 @@ keyforge --device sim gui       # modo demo, en http://127.0.0.1:5000
 
 El script instala `pcscd` y `libpcsclite-dev` (necesarios para el ACR122U),
 puede bloquear los módulos del kernel `pn533`, que capturan el lector y no
-dejan que lo use `pcscd`, e instala KeyForge con `pipx`. Solo para el modo
+dejan que lo use `pcscd`, añade tu usuario al grupo `dialout` (puerto serie
+de la cerradura, `/dev/ttyACM0` o `/dev/ttyUSB0` en `KEYFORGE_LOCK_PORT`) e
+instala KeyForge con `pipx`. Solo para el modo
 demo basta con `pipx install .`. Con el lector conectado, `pcsc_scan`
 comprueba que el sistema lo ve.
 
