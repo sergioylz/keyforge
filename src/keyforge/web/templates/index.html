@@ -389,6 +389,8 @@
         <div id="ficha-body"></div>
         <button type="button" id="report-btn">Guardar informe</button>
         <button type="button" id="analyze-btn">Analizar seguridad</button>
+        <button type="button" id="harden-btn" hidden>Securizar tarjeta</button>
+        <button type="button" id="restore-btn" hidden>Restaurar de fábrica</button>
         <p id="report-msg" class="side-msg"></p>
         <div id="report-out" class="md" style="display:none;"></div>
       </div>
@@ -777,6 +779,29 @@ document.getElementById('analyze-btn').addEventListener('click', async () => {
   }
   btn.disabled = false;
 });
+async function hardenCard(restore) {
+  const msg = document.getElementById('report-msg');
+  const out = document.getElementById('report-out');
+  const text = restore
+    ? 'Se devolverán las claves de fábrica y los permisos de transporte. ¿Continuar?'
+    : 'Se cambiarán las claves y los permisos de todos los sectores. Solo se podrá deshacer con la clave maestra del .env. Úsalo solo con tarjetas propias. ¿Continuar?';
+  if (!window.confirm(text)) return;
+  msg.textContent = restore ? 'Restaurando… no retires la tarjeta.' : 'Securizando sector a sector… no retires la tarjeta.';
+  try {
+    const r = await fetch('/api/harden', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ restore }) });
+    const data = await r.json();
+    msg.textContent = data.message;
+    if (data.markdown) { renderMd(out, data.markdown); out.style.display = 'block'; }
+  } catch (e) {
+    msg.textContent = 'No se pudo contactar con el backend.';
+  }
+}
+document.getElementById('harden-btn').addEventListener('click', () => hardenCard(false));
+document.getElementById('restore-btn').addEventListener('click', () => hardenCard(true));
+fetch('/api/harden/available').then(r => r.json()).then(d => {
+  document.getElementById('harden-btn').hidden = !d.available;
+  document.getElementById('restore-btn').hidden = !d.available;
+}).catch(() => {});
 document.getElementById('report-btn').addEventListener('click', async () => {
   const msg = document.getElementById('report-msg');
   const out = document.getElementById('report-out');

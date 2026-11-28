@@ -26,9 +26,11 @@ desarrollo: [`docs/uso-ia.md`](docs/uso-ia.md).
 - Audita una flota de tarjetas y detecta claves reutilizadas.
 - Control de acceso de demostración con cerradura (Arduino + relé), con revocación de copias.
 - Informe en Markdown con un resumen redactado por un LLM, opcional.
-- GUI web local con estilo de terminal.
+- Securiza tarjetas Classic propias dentro de lo posible: claves diversificadas por tarjeta y permisos de producción.
+- Plan de remediación con IA e informe de auditoría en HTML.
+- GUI web local con estilo de terminal y modo demo sin hardware.
 
-El ataque *nested* propio y el módulo de IA de estrategia están planificados para la fase final (ver `docs/plan.md`).
+El ataque *nested* (criptoanálisis de Crypto1) queda fuera de esta asignatura y pasa al TFG (ver `docs/estado.md`).
 
 ## Arquitectura
 
@@ -112,6 +114,7 @@ keyforge attack [--plan]           # recupera claves (diccionario) y, con --plan
 keyforge analyze                   # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario sin claves
 keyforge clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
 keyforge randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
+keyforge harden [--restore]        # securiza una tarjeta propia (o la devuelve a fábrica)
 keyforge fleet-audit --cards 10 [--plan] [--html]  # claves reutilizadas, plan con IA e informe HTML
 keyforge llm-models                # lista los modelos de tu API de IA
 keyforge gui                       # GUI en http://127.0.0.1:5000
@@ -123,6 +126,23 @@ pon en tu `.env` `KEYFORGE_PM3_PATH` (ruta al ejecutable) y `KEYFORGE_PM3_PORT`
 (por ejemplo `COM5`). `KEYFORGE_DEVICE=pm3` la deja como lector por defecto.
 
 Cada comando admite `--help`. `python -m keyforge` equivale a `keyforge`.
+
+### Securizar tarjetas MIFARE Classic
+
+Crypto1 está roto: ninguna tarjeta Classic es imposible de clonar. `harden`
+sube el coste del ataque y limita el daño:
+
+- Claves A y B distintas por tarjeta y sector, derivadas de `KEYFORGE_MASTER_KEY`
+  (HMAC-SHA256). El diccionario deja de funcionar y romper una tarjeta no da las
+  claves de las demás.
+- Permisos de producción: la clave A solo lee; solo la B escribe y cambia claves.
+- Con el secreto rotatorio del control de acceso, una copia queda delatada en
+  cuanto se usan la original y el clon.
+
+Los sectores MAD/NDEF y los de clave desconocida no se tocan, cada sector se
+verifica tras escribirlo y `harden --restore` lo deshace. Guarda una copia de la
+clave maestra: sin ella, las tarjetas securizadas no se pueden recuperar.
+Pruébalo primero con un llavero de laboratorio.
 
 ### Resumen con IA (opcional)
 

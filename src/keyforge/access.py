@@ -64,7 +64,19 @@ def default_access_path() -> Path:
     return Path(os.environ.get("KEYFORGE_ACCESS_FILE", DEFAULT_ACCESS_FILE))
 
 
-def _find_working_key(device: NFCDevice, sector: int) -> tuple[bytes, str] | None:
+def _find_working_key(
+    device: NFCDevice, sector: int, uid: str | None = None
+) -> tuple[bytes, str] | None:
+    # Tarjeta securizada con KeyForge: la clave B diversificada es la que
+    # puede escribir el secreto (la A solo lee).
+    if uid:
+        from keyforge.harden import derive_keys, master_key_configured, master_key_from_env
+
+        if master_key_configured():
+            key_a, key_b = derive_keys(master_key_from_env(), uid, sector)
+            for key, key_type in ((key_b, "B"), (key_a, "A")):
+                if device.authenticate(sector, key, key_type):
+                    return key, key_type
     for key in KNOWN_KEYS:
         for key_type in ("A", "B"):
             if device.authenticate(sector, key, key_type):
@@ -147,7 +159,7 @@ class AccessController:
                 f"La tarjeta {identity.uid} ya está registrada a nombre de {data['cards'][identity.uid].get('holder')}."
             )
 
-        found = _find_working_key(device, SECRET_SECTOR)
+        found = _find_working_key(device, SECRET_SECTOR, identity.uid)
         if found is None:
             raise AssignmentError(
                 f"Ninguna clave del diccionario abre el sector {SECRET_SECTOR} de esta tarjeta."
@@ -274,6 +286,18 @@ class AccessController:
         if any(not rec.get("check_uid", True) for rec in cards.values()):
             return AccessDecision(False, "Tarjeta no registrada (UID desconocido y sin un secreto válido).")
         return AccessDecision(False, "Tarjeta no registrada (UID desconocido).")
+
+    def rekey(self, uid: str, key: bytes, key_type: str) -> bool:
+        """Actualiza la clave con la que se lee el secreto de una tarjeta ya
+        registrada (tras securizarla o restaurarla). False si no está registrada."""
+        data = self._load()
+        record = data["cards"].get(uid)
+        if record is None:
+            return False
+        record["key"] = key.hex()
+        record["key_type"] = key_type
+        self._save(data)
+        return True
 
     def set_allowed(self, uid: str, allowed: bool) -> None:
         data = self._load()

@@ -8,6 +8,7 @@ Comandos previstos (se van cerrando conforme avanza el desarrollo):
                nested attack todavía pendiente, ver docs/estado.md)
   clone        Clona un dump recuperado a una magic card
   fleet-audit  Audita un lote de tarjetas buscando reutilización de claves
+  harden       Securiza una tarjeta Classic propia (claves diversificadas)
   gui          Arranca la interfaz web local (lectura de tarjetas + apertura manual)
 """
 
@@ -287,6 +288,51 @@ def _save_analysis(uid: str, markdown: str) -> None:
     out = out_dir / f"analisis-{uid}.md"
     out.write_text(markdown, encoding="utf-8")
     click.echo(f"Análisis guardado en {out}")
+
+
+@cli.command()
+@click.option("--restore", is_flag=True, help="Deshace la securización: claves de fábrica y permisos de transporte.")
+@click.option("--sectors", default=16, type=int, help="Sectores a procesar (16 en 1K)")
+@click.option("--yes", is_flag=True, help="No pedir confirmación.")
+def harden(restore: bool, sectors: int, yes: bool) -> None:
+    """Securiza una tarjeta MIFARE Classic PROPIA dentro de lo posible.
+
+    Claves A y B diversificadas por tarjeta y sector (derivadas de
+    KEYFORGE_MASTER_KEY) y bits de acceso de producción: A solo lee, solo B
+    escribe y administra. No hace la tarjeta imposible de clonar (Crypto1 está
+    roto), pero el diccionario deja de servir y romper una tarjeta no da las
+    claves de las demás. Los datos no se tocan."""
+    from keyforge.access import AccessController
+    from keyforge.harden import HardenError, harden_card, master_key_from_env, restore_card, sync_access
+
+    try:
+        master = master_key_from_env()
+    except HardenError as exc:
+        raise click.ClickException(str(exc)) from exc
+    with open_device() as device:
+        click.echo("Acerca la tarjeta al lector...")
+        identity = _wait_for_card(device)
+        if identity is None:
+            click.echo("No se detectó ninguna tarjeta.")
+            return
+        if not identity.card_type.is_mifare_classic_family:
+            click.echo("Esta tarjeta no es MIFARE Classic: no se modifica.")
+            return
+        if identity.magic:
+            click.echo(f"Aviso: es una tarjeta magic ({identity.magic}); su UID se puede regrabar y "
+                       "algunas (Gen 1a) tienen una puerta trasera que ignora las claves.")
+        action = "restaurar a fábrica" if restore else "securizar"
+        if not yes and not click.confirm(
+            f"Se van a {action} los trailers de la tarjeta {identity.uid}. "
+            "Sin la clave maestra no se podrá deshacer. ¿Continuar?"
+        ):
+            return
+        device.release_card()
+        fn = restore_card if restore else harden_card
+        report = fn(device, identity, master, total_sectors=sectors)
+    click.echo(report.render_markdown())
+    if sync_access(AccessController(), report, master, restored=restore):
+        click.echo("Tarjeta registrada en el control de acceso: clave actualizada.")
 
 
 @cli.command("llm-models")

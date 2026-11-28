@@ -300,6 +300,12 @@ def create_app() -> Flask:
     def index():
         return render_template("index.html")
 
+    @app.route("/api/harden/available")
+    def api_harden_available():
+        from keyforge.harden import master_key_configured
+
+        return jsonify({"available": master_key_configured()})
+
     @app.route("/api/status")
     def api_status():
         assigned_uid = access.assigned_uid
@@ -489,6 +495,37 @@ def create_app() -> Flask:
             return jsonify({"ok": True, "message": f"Tarjeta reiniciada ({len(report.written)} bloques reescritos)."})
         detail = "; ".join(f"bloque {b}: {r}" for b, r in report.failed[:3])
         return jsonify({"ok": False, "message": f"Reinicio con errores. {detail}"}), 500
+
+    @app.route("/api/harden", methods=["POST"])
+    def api_harden():
+        """Securiza la tarjeta presente (o la restaura con restore=true)."""
+        from keyforge.harden import HardenError, harden_card, master_key_from_env, restore_card, sync_access
+
+        body = request.get_json(silent=True) or {}
+        restore = bool(body.get("restore"))
+        try:
+            master = master_key_from_env()
+        except HardenError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        with device_lock:
+            identity = reader.poll()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            if not identity.card_type.is_mifare_classic_family:
+                return jsonify({"ok": False, "message": "Solo se pueden securizar tarjetas MIFARE Classic."}), 400
+            reader.release_card()
+            fn = restore_card if restore else harden_card
+            report = fn(reader, identity, master)
+        synced = sync_access(access, report, master, restored=restore)
+        with state.lock:
+            state.last_access = None
+        markdown = report.render_markdown()
+        if identity.magic:
+            markdown += (f"\n\n_Aviso: tarjeta magic ({identity.magic}). Su UID se puede regrabar y algunas "
+                         "(Gen 1a) tienen una puerta trasera que ignora las claves._")
+        if synced:
+            markdown += "\n\n_Tarjeta registrada en el control de acceso: clave actualizada._"
+        return jsonify({"ok": report.ok, "message": report.summary(), "markdown": markdown}), (200 if report.ok else 500)
 
     @app.route("/api/revoke", methods=["POST"])
     def api_revoke():

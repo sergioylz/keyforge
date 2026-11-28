@@ -265,6 +265,7 @@ class CardAnalysis:
     content: ContentReport
     score: int
     breakdown: list[tuple[str, int]]
+    closed_sectors: tuple[int, ...] = ()  # sectores que el diccionario no abre
 
     @property
     def level(self) -> str:
@@ -336,7 +337,8 @@ def analyze_card(dump: CardDump) -> CardAnalysis:
             if rule.increment == "A|B" or rule.write == "A|B":
                 access[s] = replace(a, issues=a.issues + (("alta", f"Bloque {block}: el saldo se puede incrementar o reescribir con cualquier clave."),))
     score, breakdown = risk_score(dump, access, content)
-    return CardAnalysis(dump.identity.uid, dump.identity.card_type, access, content, score, breakdown)
+    closed = tuple(sorted(sk.sector for sk in dump.sectors if not sk.complete))
+    return CardAnalysis(dump.identity.uid, dump.identity.card_type, access, content, score, breakdown, closed)
 
 
 def fleet_score(analyses: list[CardAnalysis], reused_keys: int) -> int:
@@ -369,6 +371,11 @@ def render_markdown(analysis: CardAnalysis) -> str:
     ]
     out += [f"- {reason}: +{points}" for reason, points in analysis.breakdown]
     out.append("")
+    if analysis.closed_sectors:
+        n = len(analysis.closed_sectors)
+        label = ("El sector " if n == 1 else "Los sectores ") + _ranges(list(analysis.closed_sectors))
+        out += [f"_{label} no se {'abre' if n == 1 else 'abren'} con el diccionario de claves conocidas: "
+                "hace falta un ataque criptográfico (nested o hardnested) y un lector como la Proxmark3._", ""]
     if analysis.access:
         out += ["### Configuración de los sectores", ""]
         groups: dict[tuple, list[int]] = {}

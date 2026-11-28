@@ -177,11 +177,34 @@ class SimulatedDevice(NFCDevice):
             raise RuntimeError(f"Sector {block // 4} sin autenticar")
         return card
 
+    def _rules(self, card: SimCard, block: int):
+        """Permisos del sector según su trailer, como en una tarjeta real."""
+        from keyforge.core.analysis import decode_access_bits
+
+        trailer = card.blocks.get((block // 4) * 4 + 3, bytes(16))
+        return decode_access_bits(block // 4, trailer)
+
+    def _allowed(self, card: SimCard, block: int, op: str) -> bool:
+        acc = self._rules(card, block)
+        if not acc.valid or acc.trailer is None:
+            return False
+        who = self._auth[1]
+        if block % 4 == 3:
+            rule = acc.trailer.read_access_bits if op == "read" else acc.trailer.write_access_bits
+        else:
+            b = acc.data_blocks[block % 4]
+            rule = b.read if op == "read" else b.write
+        return who in rule
+
     def read_block(self, block: int) -> bytes:
         card = self._check(block)
+        if not self._allowed(card, block, "read"):
+            raise RuntimeError(f"Lectura del bloque {block} denegada por los bits de acceso")
         data = card.blocks.get(block, bytes(16))
         if block % 4 == 3:
-            return bytes(6) + data[6:]  # la clave A nunca se puede leer
+            acc = self._rules(card, block)
+            key_b = data[10:16] if acc.trailer and acc.trailer.key_b_readable else bytes(6)
+            return bytes(6) + data[6:10] + key_b  # la clave A nunca se puede leer
         return data
 
     def write_block(self, block: int, data: bytes) -> None:
@@ -189,6 +212,8 @@ class SimulatedDevice(NFCDevice):
         data = bytes(data)
         if len(data) != 16:
             raise ValueError("Un bloque MIFARE Classic tiene 16 bytes")
+        if block != 0 and not self._allowed(card, block, "write"):
+            raise RuntimeError(f"Escritura del bloque {block} denegada por los bits de acceso")
         if block == 0:
             if not card.magic:
                 raise RuntimeError("El bloque 0 no es escribible en esta tarjeta (no es magic)")
