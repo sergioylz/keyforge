@@ -109,3 +109,28 @@ def test_reader_connection_released_after_granted_access(monkeypatch, tmp_path):
     assert last and last["granted"]
     time.sleep(0.3)
     assert len(calls) >= 2  # antes y DESPUÉS de verificar el acceso
+
+
+def test_demo_switch_at_runtime(monkeypatch, tmp_path):
+    """El interruptor de la GUI cambia entre el lector real y el simulado sin
+    reiniciar, y los empleados de la demo van en un fichero aparte."""
+    monkeypatch.delenv("KEYFORGE_DEVICE", raising=False)
+    monkeypatch.setenv("KEYFORGE_ACCESS_FILE", str(tmp_path / "access.json"))
+    monkeypatch.delenv("KEYFORGE_LOCK_PORT", raising=False)
+    monkeypatch.delenv("KEYFORGE_SIM_CARD", raising=False)
+    from keyforge.web.app import create_app
+
+    client = create_app().test_client()
+    assert client.get("/api/status").get_json()["demo"] is False
+    assert client.post("/api/sim/place", json={"name": "fabrica"}).status_code == 400
+
+    assert client.post("/api/demo", json={"on": True}).get_json()["demo"] is True
+    status = client.get("/api/status").get_json()
+    assert status["sim"] and status["lock"]["connected"]
+    client.post("/api/sim/place", json={"name": "fabrica"})
+    assert client.post("/api/assign", json={"holder": "Demo"}).get_json()["ok"]
+    assert (tmp_path / "access-demo.json").exists() and not (tmp_path / "access.json").exists()
+
+    assert client.post("/api/demo", json={"on": False}).get_json()["demo"] is False
+    status = client.get("/api/status").get_json()
+    assert status["sim"] is None and status["access"]["cards"] == []

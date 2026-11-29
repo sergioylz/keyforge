@@ -94,7 +94,9 @@ clave: la API de IA es opcional (ver más abajo).
 
 ## Modo demo (sin hardware)
 
-Para probar KeyForge sin lector ni tarjetas:
+En la GUI, el interruptor «Modo demo» (arriba a la derecha) cambia en caliente
+entre el lector real y uno simulado. También se puede arrancar directamente en
+modo demo:
 
 ```bash
 keyforge --device sim gui

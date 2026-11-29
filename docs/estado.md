@@ -7,7 +7,7 @@ Convenciones:
 - **Origen**: Alumno · IA · Software existente (herramienta o librería de terceros)
 - **Validación**: dónde se ha probado (tests con dispositivos simulados, hardware real)
 
-El repositorio tiene 173 tests automatizados que se ejecutan sin hardware
+El repositorio tiene 176 tests automatizados que se ejecutan sin hardware
 (`python -m pytest -q`). El registro detallado del uso de IA está en
 [`uso-ia.md`](uso-ia.md) y la planificación en [`plan.md`](plan.md).
 
@@ -34,7 +34,7 @@ El repositorio tiene 173 tests automatizados que se ejecutan sin hardware
 | Informe de auditoría en HTML | ✅ (software) | IA (código) · Alumno (idea) | `report_html.py`: un único HTML autocontenido e imprimible con el plan de la flota, el análisis de cada tarjeta, los empleados y el registro de accesos. Botón «Informe HTML» en la GUI y `keyforge fleet-audit --html`. Todo el texto se escapa. Probado en modo demo |
 | Control de acceso con empleados | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (idea) | `access.py`: varias tarjetas con titular y permiso, registro de accesos, detección de posibles copias (UID de un empleado sin su secreto, o contenido válido con otro UID), revocación por tarjeta y **secreto rotatorio** opcional: cambia en cada acceso, de modo que si se usan una tarjeta y su copia, la segunda se rechaza como «posible copia en uso», aunque el clon tenga el mismo UID. Gestión desde la GUI. Compatible con el fichero antiguo de una sola tarjeta. Probado con lector simulado; pendiente de probar con la cerradura |
 | Validación física (Arduino + relé + cerradura) | ✅ | IA (código) · Alumno (hardware) | Circuito montado y validado; la cerradura abre solo tras verificar el secreto de la tarjeta |
-| Modo demo sin hardware (`--device sim`) | ✅ | IA | Lector y cerradura simulados con siete tarjetas de ejemplo (entre ellas una DESFire con aplicaciones y ficheros) en una mesa de pruebas de la GUI. Permite probar todas las funciones sin hardware |
+| Modo demo sin hardware (`--device sim` o interruptor «Modo demo» en la GUI) | ✅ | IA | Se activa y desactiva en caliente desde la GUI; los empleados de la demo van en un fichero aparte. Lector y cerradura simulados con siete tarjetas de ejemplo (entre ellas una DESFire con aplicaciones y ficheros) en una mesa de pruebas de la GUI. Permite probar todas las funciones sin hardware |
 | Interfaz gráfica (Flask, estilo terminal) | ✅ | IA | Lectura en vivo, panel lateral con ficha, informe y análisis, empleados y registro, clonado, flota y plan con IA. Revisada con capturas en cada cambio |
 
 ## Desviaciones respecto al planteamiento

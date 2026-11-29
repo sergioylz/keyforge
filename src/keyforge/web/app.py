@@ -128,6 +128,21 @@ def _fleet_dict(dumps: list[CardDump], active: bool = False, busy: bool = False,
     }
 
 
+class _Switch:
+    """Delega en el objeto real o en el simulado según el modo demo. Así las
+    rutas usan `reader` y `access` sin saber cuál está activo."""
+
+    def __init__(self, real, sim, mode: dict):
+        self.__dict__.update(real=real, sim=sim, mode=mode)
+
+    @property
+    def active(self):
+        return self.sim if self.mode["demo"] else self.real
+
+    def __getattr__(self, name):
+        return getattr(self.active, name)
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     state = AppState()
@@ -138,17 +153,23 @@ def create_app() -> Flask:
     # --- Lector: una única conexión durante toda la vida de la app ---
     from keyforge.devices.factory import device_name
 
-    sim_mode = device_name() == "sim"
-    if sim_mode:
-        from keyforge.devices.simulated import SimulatedDevice
+    from keyforge.access import default_access_path
+    from keyforge.devices.simulated import SimulatedDevice, SimulatedLock
 
-        reader = SimulatedDevice(initial=os.environ.get("KEYFORGE_SIM_CARD") or None)
-    elif device_name() == "pm3":
+    # Modo demo conmutable desde la GUI: lector, cerradura y empleados
+    # simulados (los empleados de la demo van en un fichero aparte para no
+    # mezclarse con los reales).
+    mode = {"demo": device_name() == "sim"}
+    if device_name() == "pm3":
         from keyforge.devices.proxmark3 import Proxmark3Device
 
-        reader = Proxmark3Device()
+        real_reader = Proxmark3Device()
     else:
-        reader = ACR122UDevice()
+        real_reader = ACR122UDevice()
+    sim_reader = SimulatedDevice(initial=os.environ.get("KEYFORGE_SIM_CARD") or None)
+    reader = _Switch(real_reader, sim_reader, mode)
+    demo_path = default_access_path()
+    access = _Switch(access, AccessController(demo_path.with_name(demo_path.stem + "-demo" + demo_path.suffix)), mode)
     app.config["KEYFORGE_READER"] = reader  # para los tests
 
     def poll_card():
@@ -158,24 +179,28 @@ def create_app() -> Flask:
         if identity is not None and identity.magic is None:
             identity.magic = state.magic_by_uid.get(identity.uid)
         return identity
-    reader_ok = False
-    try:
-        reader.connect()
-        reader_ok = True
-        state.reader_connected = True
-    except Exception as exc:  # noqa: BLE001
-        state.reader_error = str(exc)
+    sim_reader.connect()
+    real_status = {"ok": False, "error": None, "last_try": 0.0}
+
+    def connect_real() -> None:
+        """Intenta conectar el lector real (al arrancar, al salir del modo
+        demo y cada pocos segundos mientras no esté conectado)."""
+        real_status["last_try"] = time.monotonic()
+        try:
+            real_reader.connect()
+            real_status.update(ok=True, error=None)
+        except Exception as exc:  # noqa: BLE001
+            real_status.update(ok=False, error=str(exc))
+
+    connect_real()
+    state.reader_connected = True if mode["demo"] else real_status["ok"]
+    state.reader_error = None if mode["demo"] else real_status["error"]
 
     # --- Cerradura: opcional, solo si hay puerto configurado ---
     lock_port = os.environ.get("KEYFORGE_LOCK_PORT", "").strip()
     lock_device: PhysicalLock | None = None
-    if sim_mode and not lock_port:
-        from keyforge.devices.simulated import SimulatedLock
-
-        lock_device = SimulatedLock()  # type: ignore[assignment]
-        state.lock_device_connected = True
-        state.lock_device_error = None
-    elif lock_port:
+    sim_lock = SimulatedLock()
+    if lock_port:
         try:
             lock_device = PhysicalLock(port=lock_port)
             lock_device.setup()
@@ -186,11 +211,12 @@ def create_app() -> Flask:
         state.lock_device_error = "KEYFORGE_LOCK_PORT no configurado (ver config/.env.example)"
 
     def pulse_lock() -> tuple[bool, str]:
-        if lock_device is None or not state.lock_device_connected:
+        device = sim_lock if mode["demo"] else lock_device
+        if device is None or not (mode["demo"] or state.lock_device_connected):
             return False, "La cerradura no está conectada."
         try:
             with lock_io:
-                confirmed = lock_device.open_lock()
+                confirmed = device.open_lock()
         except Exception as exc:  # noqa: BLE001
             return False, str(exc)
         return confirmed, (
@@ -288,7 +314,10 @@ def create_app() -> Flask:
             except Exception as exc:  # noqa: BLE001 - un fallo de hardware no debe tumbar el hilo
                 with state.lock:
                     state.reader_connected = False
-                    state.reader_error = str(exc)
+                    state.reader_error = real_status["error"] or str(exc)
+                if not mode["demo"] and time.monotonic() - real_status["last_try"] > 3:
+                    with device_lock:
+                        connect_real()
                 time.sleep(POLL_INTERVAL_SECONDS)
                 continue
 
@@ -322,8 +351,7 @@ def create_app() -> Flask:
                 absent = 0
             time.sleep(POLL_INTERVAL_SECONDS)
 
-    if reader_ok:
-        threading.Thread(target=poll_loop, daemon=True).start()
+    threading.Thread(target=poll_loop, daemon=True).start()
 
     # --- Rutas ---
 
@@ -367,13 +395,14 @@ def create_app() -> Flask:
                 {
                     "reader": {"connected": state.reader_connected, "error": state.reader_error},
                     "lock": {
-                        "connected": state.lock_device_connected,
-                        "error": state.lock_device_error,
+                        "connected": True if mode["demo"] else state.lock_device_connected,
+                        "error": None if mode["demo"] else state.lock_device_error,
                     },
                     "ai_enabled": _ai_enabled(),
+                    "demo": mode["demo"],
                     "sim": (
-                        {"cards": reader.cards(), "current": reader.current}
-                        if sim_mode else None
+                        {"cards": sim_reader.cards(), "current": sim_reader.current}
+                        if mode["demo"] else None
                     ),
                     "card_present": card_present,
                     "card": state.card if card_present else None,
@@ -759,11 +788,40 @@ def create_app() -> Flask:
             state.fleet_plan_md = None
         return jsonify({"ok": True, "message": "Flota vaciada."})
 
+    @app.route("/api/demo", methods=["POST"])
+    def api_demo():
+        """Activa o desactiva el modo demo sin reiniciar la GUI."""
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        with device_lock:
+            try:
+                reader.release_card()
+            except Exception:  # noqa: BLE001
+                pass
+            mode["demo"] = on
+            if not on and not real_status["ok"]:
+                connect_real()
+            with state.lock:
+                state.card = None
+                state.last_access = None
+                state.clone_dump = None
+                state.clone_result = None
+                state.fleet_active = False
+                state.fleet_dumps = []
+                state.fleet_last = None
+                state.fleet_plan_md = None
+                state.magic_by_uid.clear()
+                state.reader_connected = True if on else real_status["ok"]
+                state.reader_error = None if on else real_status["error"]
+        if on:
+            return jsonify({"ok": True, "demo": True, "message": "Modo demo: lector, cerradura y empleados simulados."})
+        msg = "Lector real." if real_status["ok"] else f"Lector real no disponible: {real_status['error']}"
+        return jsonify({"ok": True, "demo": False, "message": msg})
+
     @app.route("/api/sim/place", methods=["POST"])
     def api_sim_place():
         """Modo demo: pone o quita una tarjeta de la mesa de pruebas."""
-        if not sim_mode:
-            return jsonify({"ok": False, "message": "Solo en modo demo (--device sim)."}), 400
+        if not mode["demo"]:
+            return jsonify({"ok": False, "message": "Solo en modo demo."}), 400
         name = (request.get_json(silent=True) or {}).get("name")
         with device_lock:
             if not name:
@@ -782,7 +840,7 @@ def create_app() -> Flask:
         with state.lock:
             state.last_open_ok = ok
             state.last_open_message = message
-        status = 200 if ok else (400 if lock_device is None else 500)
+        status = 200 if ok else (400 if (lock_device is None and not mode["demo"]) else 500)
         return jsonify({"ok": ok, "message": message}), status
 
     return app

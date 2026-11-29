@@ -10,23 +10,25 @@
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #040806;
-    --panel: #07100b;
-    --panel-border: #14452a;
-    --ink: #b8f5cf;
-    --ink-soft: #5fa57c;
-    --accent: #39ff88;
-    --accent-soft: rgba(57, 255, 136, 0.09);
+    --bg: #030a0a;
+    --panel: #061212;
+    --panel-border: #11433f;
+    --ink: #b6f4ee;
+    --ink-soft: #5aa8a0;
+    --accent: #22f0dc;
+    --accent-soft: rgba(34, 240, 220, 0.09);
     --danger: #ff5c6c;
     --danger-soft: rgba(255, 92, 108, 0.1);
     --warn: #ffb347;
     --warn-soft: rgba(255, 179, 71, 0.1);
-    --glow: 0 0 6px rgba(57, 255, 136, 0.45);
+    --glow: 0 0 6px rgba(34, 240, 220, 0.45);
     --font-head: "JetBrains Mono", "SF Mono", Consolas, "Courier New", monospace;
     --font-mono: "JetBrains Mono", "SF Mono", Consolas, "Courier New", monospace;
   }
 
   * { box-sizing: border-box; }
+  #matrix { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; opacity: .22; }
+  .wrap { position: relative; z-index: 1; }
 
   body {
     margin: 0;
@@ -50,7 +52,7 @@
     z-index: 10;
   }
 
-  ::selection { background: var(--accent); color: #031209; }
+  ::selection { background: var(--accent); color: #021412; }
 
   .wrap { max-width: 680px; margin: 0 auto; }
 
@@ -79,7 +81,15 @@
   }
   .scope-note::before { content: "# "; }
 
-  .status-row { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+  .status-row { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
+  .demo-switch { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; padding: 4px 0; color: var(--ink-soft); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; cursor: pointer; box-shadow: none; }
+  .demo-switch::before, .demo-switch::after { content: none; }
+  .demo-switch:hover:not(:disabled) { background: none; color: var(--accent); box-shadow: none; }
+  .demo-switch .track { width: 42px; height: 22px; border: 1px solid var(--panel-border); background: var(--panel); position: relative; transition: border-color .15s, background .15s; }
+  .demo-switch .knob { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; background: var(--ink-soft); transition: left .15s, background .15s; }
+  .demo-switch[aria-checked="true"] { color: var(--accent); }
+  .demo-switch[aria-checked="true"] .track { border-color: var(--accent); background: var(--accent-soft); box-shadow: var(--glow); }
+  .demo-switch[aria-checked="true"] .knob { left: 23px; background: var(--accent); }
 
   .pill {
     display: inline-flex;
@@ -95,7 +105,7 @@
     letter-spacing: 0.06em;
   }
   .pill .dot { width: 7px; height: 7px; border-radius: 0; background: var(--ink-soft); flex-shrink: 0; }
-  .pill.ok { color: var(--accent); border-color: rgba(57,255,136,0.45); background: var(--accent-soft); }
+  .pill.ok { color: var(--accent); border-color: rgba(34,240,220,0.45); background: var(--accent-soft); }
   .pill.ok .dot { background: var(--accent); box-shadow: var(--glow); }
   .pill.bad { color: var(--danger); border-color: rgba(255,92,108,0.45); background: var(--danger-soft); }
   .pill.bad .dot { background: var(--danger); }
@@ -131,11 +141,11 @@
   .ring.present {
     border: 1px solid var(--accent);
     color: var(--accent);
-    box-shadow: var(--glow), inset 0 0 14px rgba(57,255,136,0.15);
+    box-shadow: var(--glow), inset 0 0 14px rgba(34,240,220,0.15);
   }
   @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(95,165,124,0.3); }
-    50% { box-shadow: 0 0 0 8px rgba(95,165,124,0); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(90,168,160,0.3); }
+    50% { box-shadow: 0 0 0 8px rgba(90,168,160,0); }
   }
 
   .stage-label { font-size: 14px; color: var(--ink-soft); margin: 0 0 4px; }
@@ -176,7 +186,7 @@
     letter-spacing: 0.06em;
     transition: background 0.12s, color 0.12s, box-shadow 0.12s;
   }
-  .kf-modal { position: fixed; inset: 0; background: rgba(2, 6, 4, 0.78); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+  .kf-modal { position: fixed; inset: 0; background: rgba(2, 8, 8, 0.78); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
   .kf-modal[hidden] { display: none; }
   .kf-dialog { width: min(520px, 100%); background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--glow); padding: 20px 22px; font-family: var(--font-mono); }
   .kf-dialog.danger { border-color: var(--danger); box-shadow: 0 0 18px var(--danger-soft); }
@@ -193,7 +203,7 @@
   .card-actions button[hidden] { display: none; }
   button::before { content: "[ "; }
   button::after { content: " ]"; }
-  button:hover:not(:disabled) { background: var(--accent); color: #031209; box-shadow: var(--glow); }
+  button:hover:not(:disabled) { background: var(--accent); color: #021412; box-shadow: var(--glow); }
   button:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
   button:disabled { border-color: var(--panel-border); color: var(--panel-border); cursor: not-allowed; }
 
@@ -229,7 +239,8 @@
   .access-log .muted { opacity: .6; }
   h1 .logo { vertical-align: -6px; margin-right: 10px; }
   .sim-cards { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .sim-cards button.on { border-color: var(--accent); color: var(--accent); background: rgba(57,255,136,.08); }
+  .sim-cards button.on { border-color: var(--accent); color: var(--accent); background: rgba(34,240,220,.08); }
+  .sim-cards button.link-btn:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
   .fleet-list { list-style: none; padding: 0; margin: 10px 0 0; font-size: 13px; display: grid; gap: 4px; }
   .fleet-list li { overflow-wrap: anywhere; }
   .clone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -313,6 +324,7 @@
 </style>
 </head>
 <body>
+  <canvas id="matrix" aria-hidden="true"></canvas>
   <div class="wrap">
     <header>
       <h1><img class="logo" src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="28" height="28">Key<span>Forge</span> · Control de acceso</h1>
@@ -325,6 +337,9 @@
     <div class="status-row">
       <span class="pill" id="pill-reader"><span class="dot"></span><span>Lector</span></span>
       <span class="pill" id="pill-lock"><span class="dot"></span><span>Cerradura</span></span>
+      <button type="button" class="demo-switch" id="demo-switch" role="switch" aria-checked="false">
+        <span>Modo demo</span><span class="track"><span class="knob"></span></span>
+      </button>
     </div>
 
     <div class="access sim-panel" id="sim-panel" style="display:none;">
@@ -562,6 +577,17 @@ function askConfirm(text, opts = {}) {
   }
 
   // --- Modo demo: mesa de pruebas (solo createElement/textContent) ---
+  const demoSwitch = document.getElementById('demo-switch');
+  demoSwitch.addEventListener('click', async () => {
+    const on = demoSwitch.getAttribute('aria-checked') !== 'true';
+    demoSwitch.disabled = true;
+    demoSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
+    try {
+      await fetch('/api/demo', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ on }) });
+    } catch (e) { /* el siguiente sondeo muestra el estado real */ }
+    demoSwitch.disabled = false;
+    refresh();
+  });
   const simPanel = document.getElementById('sim-panel');
   const simCards = document.getElementById('sim-cards');
   function renderSim(sim) {
@@ -605,6 +631,7 @@ function askConfirm(text, opts = {}) {
     setPill(pillReader, data.reader.connected ? (sim ? 'Lector simulado' : 'Lector conectado') : 'Lector desconectado', data.reader.connected ? 'ok' : 'bad');
     setPill(pillLock, data.lock.connected ? (sim ? 'Cerradura simulada' : 'Cerradura conectada') : 'Cerradura desconectada', data.lock.connected ? 'ok' : 'bad');
     renderSim(sim);
+    demoSwitch.setAttribute('aria-checked', data.demo ? 'true' : 'false');
     openBtn.disabled = !data.lock.connected;
 
     aiEnabled = !!data.ai_enabled;
@@ -998,6 +1025,44 @@ function renderFicha(f) {
     list(f.recommendations);
   }
 }
+
+// Fondo: lluvia de caracteres al estilo Matrix (katakana, hexadecimal y
+// símbolos). Discreta, detrás del contenido, y quieta si el sistema pide
+// reducir el movimiento.
+(function matrixRain() {
+  const canvas = document.getElementById('matrix');
+  const ctx = canvas.getContext('2d');
+  const glyphs = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン0123456789ABCDEF<>{}[]#$%&*+=';
+  const size = 16;
+  let cols = 0, drops = [];
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cols = Math.ceil(innerWidth / size);
+    drops = Array.from({ length: cols }, () => Math.random() * -innerHeight / size);
+    ctx.fillStyle = '#030a0a'; ctx.fillRect(0, 0, innerWidth, innerHeight);
+  }
+  function frame() {
+    ctx.fillStyle = 'rgba(3, 10, 10, 0.12)';
+    ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.font = size + 'px monospace';
+    for (let i = 0; i < cols; i++) {
+      const y = drops[i] * size;
+      ctx.fillStyle = Math.random() < 0.06 ? '#d8fffb' : '#22f0dc';
+      ctx.fillText(glyphs.charAt(Math.floor(Math.random() * glyphs.length)), i * size, y);
+      drops[i] = y > innerHeight && Math.random() > 0.975 ? 0 : drops[i] + 1;
+    }
+  }
+  resize();
+  addEventListener('resize', resize);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { frame(); return; }
+  let last = 0;
+  (function loop(t) {
+    if (t - last > 55) { frame(); last = t; }   // unos 18 fotogramas por segundo
+    requestAnimationFrame(loop);
+  })(0);
+})();
 </script>
 </body>
 </html>
