@@ -55,6 +55,7 @@ class SimCard:
     keys: dict[int, dict[str, bytes]] = field(default_factory=dict)  # sector -> {"A","B"}
     apdu: str | None = None  # "desfire" | "payment"
     desfire_apps: dict | None = None  # AID -> aplicación (ver _desfire_with_apps)
+    desfire_master: tuple[str, bytes] = ("DES", bytes(8))  # clave maestra de tarjeta (de fábrica)
 
     @property
     def atr(self) -> str:
@@ -143,7 +144,8 @@ def default_catalog() -> dict[str, SimCard]:
         _classic("ndef", "Tarjeta NFC con una URL (MAD + NDEF)", "e2b4c618", sector_setup=_ndef),
         SimCard("desfire", "DESFire EV1 de fábrica", "04112233445566", CardType.ISO14443_4, apdu="desfire"),
         SimCard("desfire-apps", "DESFire EV1 en uso (club con monedero)", "04a1b2c3d4e5f6", CardType.ISO14443_4,
-                apdu="desfire", desfire_apps=_desfire_with_apps()),
+                apdu="desfire", desfire_apps=_desfire_with_apps(),
+                desfire_master=("AES", bytes.fromhex("6b3f1d2a9c8e7f504132a1b2c3d4e5f6"))),
         SimCard("pago", "Tarjeta de pago (no se analiza)", "08aabbcc", CardType.ISO14443_4, apdu="payment"),
     ]
     return {c.name: c for c in cards}
@@ -158,6 +160,7 @@ class SimulatedDevice(NFCDevice):
         self._auth: tuple[int, str] | None = None
         self._desfire_frames: list = []
         self._desfire_app: str | None = None  # aplicación seleccionada (None = nivel de tarjeta)
+        self._desfire_auth: dict | None = None  # autenticación en curso
 
     # --- mesa de pruebas ------------------------------------------------
     def place(self, name: str) -> None:
@@ -265,6 +268,8 @@ class SimulatedDevice(NFCDevice):
         if apdu[0] != 0x90:
             return b"", 0x6E, 0x00
         ins = apdu[1]
+        if ins in (0x0A, 0x1A, 0xAA) or (ins == 0xAF and self._desfire_auth):
+            return self._desfire_authenticate(card, ins, apdu[5:-1])
         if ins == 0xAF:
             return self._desfire_frames.pop(0) if self._desfire_frames else (b"", 0x91, 0x1C)
         if card.desfire_apps is not None:
@@ -287,6 +292,42 @@ class SimulatedDevice(NFCDevice):
             return bytes([0x00, 0x0E, 0x00]), 0x91, 0x00
         return b"", 0x91, 0x1C
 
+
+    def _desfire_authenticate(self, card: SimCard, ins: int, data: bytes):
+        """Lado tarjeta de la autenticación DESFire con la clave maestra."""
+        import secrets as _secrets
+
+        from keyforge.core.desfire_auth import _aes, _des, cbc_decrypt, cbc_encrypt, rotl
+
+        kind, key = card.desfire_master
+        if ins != 0xAF:
+            self._desfire_auth = None
+            wanted = {0x0A: "DES", 0x1A: "3K3DES", 0xAA: "AES"}[ins]
+            if wanted != kind:
+                return b"", 0x91, 0xAE
+            if kind == "AES":
+                fn, n = (lambda dec, b: _aes(key, dec, b)), 16
+            else:
+                fn, n = (lambda dec, b: _des(key[:8], dec, b)), 8
+            rnd_b = _secrets.token_bytes(8 if kind == "DES" else 16)
+            ek = _des(key[:8], False, rnd_b) if kind == "DES" else cbc_encrypt(fn, bytes(n), rnd_b)
+            self._desfire_auth = {"kind": kind, "fn": fn, "n": n, "rnd_b": rnd_b, "iv": ek[-n:]}
+            return ek, 0x91, 0xAF
+        st, self._desfire_auth = self._desfire_auth, None
+        if st["kind"] == "DES":
+            if len(data) != 16:
+                return b"", 0x91, 0x7E
+            d1, d2 = data[:8], data[8:]
+            rnd_a = _des(key[:8], False, d1)
+            rnd_b2 = bytes(x ^ y for x, y in zip(_des(key[:8], False, d2), d1))
+            if rnd_b2 != rotl(st["rnd_b"]):
+                return b"", 0x91, 0xAE
+            return _des(key[:8], False, rotl(rnd_a)), 0x91, 0x00
+        plain = cbc_decrypt(st["fn"], st["iv"], data)
+        rnd_a, rnd_b2 = plain[:16], plain[16:]
+        if rnd_b2 != rotl(st["rnd_b"]):
+            return b"", 0x91, 0xAE
+        return cbc_encrypt(st["fn"], data[-st["n"]:], rotl(rnd_a)), 0x91, 0x00
 
     def _desfire_apps_command(self, card: SimCard, ins: int, data: bytes):
         """Comandos de aplicaciones y ficheros de una DESFire con datos.

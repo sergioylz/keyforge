@@ -154,6 +154,8 @@ class DesfireInfo:
     applications: list[str] | None = None  # None = la tarjeta no deja listarlas
     applications_status: str = ""
     apps: list[DesfireApp] = field(default_factory=list)
+    default_master_key: bool | None = None  # None = no comprobado
+    default_key_detail: str = ""
     random_uid: bool = False
     issues: list[tuple[str, str]] = field(default_factory=list)
     score: int = 0
@@ -164,7 +166,7 @@ def _storage(byte: int) -> int:
     return 1 << (byte >> 1)
 
 
-def inventory(transceive: Transceive, uid: str = "") -> DesfireInfo:
+def inventory(transceive: Transceive, uid: str = "", check_default_key: bool = False) -> DesfireInfo:
     info = DesfireInfo()
     # Seleccionar el nivel de tarjeta (AID 000000)
     _command(transceive, 0x5A, b"\x00\x00\x00")
@@ -219,6 +221,13 @@ def inventory(transceive: Transceive, uid: str = "") -> DesfireInfo:
             _command(transceive, 0x5A, b"\x00\x00\x00")  # volver al nivel de tarjeta
         except DesfireError:
             pass
+
+    if check_default_key:
+        from keyforge.core.desfire_auth import check_default_master_key
+
+        result = check_default_master_key(transceive, info.master_key_crypto)
+        info.default_master_key = result.is_default
+        info.default_key_detail = result.detail
 
     # UID aleatorio: 4 bytes empezando por 0x08 (convención ISO 14443-3)
     info.random_uid = len(uid) == 8 and uid.lower().startswith("08")
@@ -335,6 +344,13 @@ def _assess(info: DesfireInfo) -> None:
     if info.free_create_delete:
         parts.append(("Crear o borrar aplicaciones sin clave maestra", 20))
         info.issues.append(("alta", "Se pueden crear o borrar aplicaciones sin la clave maestra."))
+    if info.default_master_key:
+        parts.append(("Clave maestra de fábrica", 30))
+        info.issues.append(("alta", "La clave maestra de la tarjeta es la de fábrica: cualquiera puede borrarla, "
+                            "crear o quitar aplicaciones o cambiar la clave. Cámbiala por una AES distinta en cada tarjeta "
+                            "(diversificada a partir de una clave maestra) y desactiva crear, borrar y listar sin clave."))
+    elif info.default_master_key is False:
+        info.issues.append(("informativa", "La clave maestra no es la de fábrica (comprobado)."))
     if info.master_key_crypto == "DES/3DES":
         parts.append(("Clave maestra DES/3DES", 15))
         info.issues.append(("media", "La clave maestra usa DES/3DES (también es el valor de fábrica): mejor AES."))
@@ -387,6 +403,14 @@ def render_markdown(info: DesfireInfo, uid: str) -> str:
     if info.key_settings_readable:
         yn = lambda v: "sí" if v else "no"  # noqa: E731
         out.append(f"- Cifrado: {info.master_key_crypto}")
+        if info.default_master_key is True:
+            out.append("- **Clave de fábrica: SÍ.** " + info.default_key_detail)
+        elif info.default_master_key is False:
+            out.append("- Clave de fábrica: no. " + info.default_key_detail)
+        elif info.default_key_detail:
+            out.append("- Clave de fábrica: no se pudo comprobar. " + info.default_key_detail)
+        else:
+            out.append("- Clave de fábrica: sin comprobar (botón «¿Clave de fábrica?» o `analyze --check-key`).")
         out.append(f"- Listar aplicaciones sin clave: {yn(info.free_directory_list)}")
         out.append(f"- Crear o borrar aplicaciones sin clave: {yn(info.free_create_delete)}")
         out.append(f"- Clave maestra modificable: {yn(info.master_key_changeable)}; configuración modificable: {yn(info.config_changeable)}")
@@ -428,5 +452,5 @@ def render_markdown(info: DesfireInfo, uid: str) -> str:
                 out.append(f"    - Contenido legible sin clave ({len(f.content)} bytes): {_preview(f.content)}")
     out += ["", "### Hallazgos", ""]
     out += [f"- **[{sev}]** {text}" for sev, text in info.issues] or ["- Ninguno."]
-    out += ["", "_Inventario sin claves y de solo lectura: no se ha escrito nada en la tarjeta ni se ha comprobado si la clave maestra es la de fábrica (requiere autenticación DES/AES, trabajo futuro)._", ""]
+    out += ["", "_Inventario de solo lectura: no se ha escrito nada en la tarjeta. La única autenticación que se intenta, si se pide, es con la clave maestra de fábrica._", ""]
     return "\n".join(out)

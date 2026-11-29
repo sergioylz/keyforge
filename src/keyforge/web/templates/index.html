@@ -408,6 +408,7 @@
           <button type="button" id="report-btn" class="wide">Guardar informe</button>
           <button type="button" id="analyze-btn">Analizar seguridad</button>
           <button type="button" id="magic-btn">¿UID regrabable?</button>
+          <button type="button" id="defkey-btn" hidden>¿Clave de fábrica?</button>
           <button type="button" id="harden-btn" hidden>Securizar tarjeta</button>
           <button type="button" id="restore-btn" hidden>Restaurar de fábrica</button>
         </div>
@@ -663,6 +664,7 @@ function askConfirm(text, opts = {}) {
       document.getElementById('f-type').textContent = data.card.card_type_label || data.card.card_type;
       document.getElementById('f-atr').textContent = data.card.atr ?? '—';
       renderFicha(data.card.ficha);
+      setCardKind(data.card);
       randomizeSetEnabled(true);
     } else {
       renderFicha(null);
@@ -861,6 +863,30 @@ async function hardenCard(restore) {
     msg.textContent = 'No se pudo contactar con el backend.';
   }
 }
+// Botones según el tipo de tarjeta: los de Classic o el de DESFire.
+let hardenAvailable = false;
+function setCardKind(card) {
+  const classic = !!card.classic;
+  const iso = card.card_type === 'iso14443_4';
+  document.getElementById('magic-btn').hidden = !classic;
+  document.getElementById('defkey-btn').hidden = !iso;
+  document.getElementById('harden-btn').hidden = !(classic && hardenAvailable);
+  document.getElementById('restore-btn').hidden = !(classic && hardenAvailable);
+}
+document.getElementById('defkey-btn').addEventListener('click', async () => {
+  const msg = document.getElementById('report-msg');
+  const out = document.getElementById('report-out');
+  if (!(await askConfirm('Se intentará autenticar con la clave maestra de fábrica de la DESFire. Un intento no cambia nada en la tarjeta, pero es un intento de acceso: hazlo solo con tarjetas propias.', { title: '¿Clave de fábrica?', ok: 'Comprobar' }))) return;
+  msg.textContent = 'Comprobando la clave maestra… no retires la tarjeta.';
+  try {
+    const r = await fetch('/api/analyze', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ check_key: true }) });
+    const data = await r.json();
+    msg.textContent = data.message;
+    if (data.markdown) { renderMd(out, data.markdown); out.style.display = 'block'; }
+  } catch (e) {
+    msg.textContent = 'No se pudo contactar con el backend.';
+  }
+});
 document.getElementById('magic-btn').addEventListener('click', async () => {
   const msg = document.getElementById('report-msg');
   if (!(await askConfirm('Se reescribirá el bloque 0 con sus mismos 16 bytes: la tarjeta no cambia.\nExcepción: en una tarjeta FUID (bloque 0 escribible una sola vez) se gasta esa escritura.', { title: '¿UID regrabable?', ok: 'Comprobar' }))) return;
@@ -876,8 +902,7 @@ document.getElementById('magic-btn').addEventListener('click', async () => {
 document.getElementById('harden-btn').addEventListener('click', () => hardenCard(false));
 document.getElementById('restore-btn').addEventListener('click', () => hardenCard(true));
 fetch('/api/harden/available').then(r => r.json()).then(d => {
-  document.getElementById('harden-btn').hidden = !d.available;
-  document.getElementById('restore-btn').hidden = !d.available;
+  hardenAvailable = !!d.available;
 }).catch(() => {});
 document.getElementById('report-btn').addEventListener('click', async () => {
   const msg = document.getElementById('report-msg');

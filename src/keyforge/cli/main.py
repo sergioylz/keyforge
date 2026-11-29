@@ -233,7 +233,8 @@ def randomize(new_uid: bool, sectors: int, yes: bool) -> None:
 
 @cli.command()
 @click.option("--sectors", default=16, type=int, help="Sectores a analizar (16 en 1K)")
-def analyze(sectors: int) -> None:
+@click.option("--check-key", is_flag=True, help="DESFire: comprueba si la clave maestra es la de fábrica (intenta autenticarse con ella; solo tarjetas propias).")
+def analyze(sectors: int, check_key: bool) -> None:
     """Analiza la seguridad de una tarjeta: en MIFARE Classic, bits de acceso
     de cada sector, contenido (MAD, NDEF, monederos) y riesgo de 0 a 100; en
     DESFire, inventario sin claves (generación, configuración, aplicaciones).
@@ -256,10 +257,15 @@ def analyze(sectors: int) -> None:
         if identity.card_type is CardType.ISO14443_4 and hasattr(device, "transceive"):
             from keyforge.core.desfire import NOT_DESFIRE_MESSAGE, DesfireError, inventory, render_markdown as desfire_md
 
-            click.echo(f"Tarjeta {identity.uid} con APDU: inventario DESFire (sin claves)...")
+            if check_key and not click.confirm(
+                "Se intentará autenticar con la clave maestra de fábrica (no cambia nada en la tarjeta). "
+                "Hazlo solo con tarjetas propias. ¿Continuar?"
+            ):
+                check_key = False
+            click.echo(f"Tarjeta {identity.uid} con APDU: inventario DESFire...")
             device.release_card()
             try:
-                info = inventory(device.transceive, identity.uid)
+                info = inventory(device.transceive, identity.uid, check_default_key=check_key)
             except DesfireError:
                 click.echo(NOT_DESFIRE_MESSAGE)
                 return

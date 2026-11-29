@@ -113,7 +113,7 @@ En la CLI, `KEYFORGE_SIM_CARD=<nombre>` elige la tarjeta puesta (por defecto,
 keyforge read                      # identifica la tarjeta y muestra su ficha
 keyforge read --report [--ai]      # además guarda reports/<uid>.md
 keyforge attack [--plan]           # recupera claves (diccionario) y, con --plan, plan de remediación
-keyforge analyze                   # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario sin claves
+keyforge analyze [--check-key]     # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario (+ clave de fábrica)
 keyforge clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
 keyforge randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
 keyforge harden [--restore]        # securiza una tarjeta propia (o la devuelve a fábrica)

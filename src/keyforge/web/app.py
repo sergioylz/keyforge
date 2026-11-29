@@ -471,7 +471,7 @@ def create_app() -> Flask:
         out.write_text(markdown, encoding="utf-8")
         return jsonify({"ok": True, "message": f"Informe guardado en {out}", "path": str(out), "markdown": markdown})
 
-    def _analyze_desfire(identity):
+    def _analyze_desfire(identity, check_key: bool = False):
         """Inventario DESFire sin claves (se llama con device_lock tomado)."""
         from keyforge.core.analysis import level_for
         from keyforge.core.desfire import NOT_DESFIRE_MESSAGE, DesfireError, inventory, render_markdown as desfire_md
@@ -481,7 +481,7 @@ def create_app() -> Flask:
             return jsonify({"ok": False, "message": "Este lector no puede enviar comandos DESFire."}), 400
         reader.release_card()
         try:
-            info = inventory(transceive, identity.uid)
+            info = inventory(transceive, identity.uid, check_default_key=check_key)
         except DesfireError:
             return jsonify({"ok": False, "message": NOT_DESFIRE_MESSAGE}), 400
         except RuntimeError as exc:
@@ -506,7 +506,8 @@ def create_app() -> Flask:
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             if identity.card_type is CardType.ISO14443_4:
-                return _analyze_desfire(identity)
+                body = request.get_json(silent=True) or {}
+                return _analyze_desfire(identity, bool(body.get("check_key")))
             if not identity.card_type.is_mifare_classic_family:
                 return jsonify({"ok": False, "message": f"{identity.card_type.label}: este análisis cubre MIFARE Classic y DESFire."}), 400
             reader.release_card()
