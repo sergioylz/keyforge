@@ -76,6 +76,7 @@ class AppState:
     fleet_rearm: bool = False  # la tarjeta que ya está puesta debe contar al empezar
     fleet_last: dict | None = None  # {"ok", "message"} del último evento
     fleet_plan_md: str | None = None  # último plan generado (para el informe HTML)
+    magic_by_uid: dict = field(default_factory=dict)  # resultado de la prueba de UID regrabable
 
 
 def _ficha_dict(identity) -> dict:
@@ -149,6 +150,14 @@ def create_app() -> Flask:
     else:
         reader = ACR122UDevice()
     app.config["KEYFORGE_READER"] = reader  # para los tests
+
+    def poll_card():
+        """reader.poll() + lo que ya se sabe de esa tarjeta: si se comprobó
+        que es magic, lo anota para la ficha, el análisis y la flota."""
+        identity = reader.poll()
+        if identity is not None and identity.magic is None:
+            identity.magic = state.magic_by_uid.get(identity.uid)
+        return identity
     reader_ok = False
     try:
         reader.connect()
@@ -221,8 +230,22 @@ def create_app() -> Flask:
         note(True, f"{identity.uid} añadida ({recovered}/{len(dump.sectors)} sectores con clave). Retírala y acerca la siguiente.")
 
     def handle_new_card(identity) -> None:
-        """Se ejecuta una vez cada vez que una tarjeta entra en el campo."""
+        """Se ejecuta una vez cada vez que una tarjeta entra en el campo.
+
+        Al terminar se cierra siempre la conexión persistente con la tarjeta:
+        si se queda abierta (lo que pasaba tras un acceso concedido, que es el
+        único caso que autentica), el ACR122U se queda enganchado a una
+        tarjeta que ya no está y no detecta bien la siguiente."""
         reader.release_card()
+        try:
+            _handle_new_card(identity)
+        finally:
+            try:
+                reader.release_card()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _handle_new_card(identity) -> None:
         with state.lock:
             cloning = state.clone_dump is not None
         with state.lock:
@@ -258,7 +281,7 @@ def create_app() -> Flask:
                     state.fleet_rearm = False
             try:
                 with device_lock:
-                    identity = reader.poll()
+                    identity = poll_card()
                     if identity is not None and armed:
                         armed = False
                         handle_new_card(identity)
@@ -286,6 +309,14 @@ def create_app() -> Flask:
             if identity is None:
                 absent += 1
                 if absent >= ABSENT_POLLS_TO_REARM:
+                    if not armed:
+                        # La tarjeta se ha retirado: se descarta cualquier
+                        # conexión que siga apuntando a ella.
+                        with device_lock:
+                            try:
+                                reader.release_card()
+                            except Exception:  # noqa: BLE001
+                                pass
                     armed = True
             else:
                 absent = 0
@@ -299,6 +330,24 @@ def create_app() -> Flask:
     @app.route("/")
     def index():
         return render_template("index.html")
+
+    @app.route("/api/magic", methods=["POST"])
+    def api_magic():
+        """¿UID regrabable? Reescribe el bloque 0 con sus mismos bytes."""
+        from keyforge.core.magic import check_magic
+
+        with device_lock:
+            identity = poll_card()
+            if identity is None:
+                return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
+            reader.release_card()
+            result = check_magic(reader, identity)
+        if result.is_magic:
+            state.magic_by_uid[identity.uid] = result.label
+        elif result.status == "normal":
+            state.magic_by_uid.pop(identity.uid, None)
+        return jsonify({"ok": True, "status": result.status, "magic": result.label,
+                        "message": result.summary(), "detail": result.detail})
 
     @app.route("/api/harden/available")
     def api_harden_available():
@@ -352,7 +401,7 @@ def create_app() -> Flask:
         if not holder:
             return jsonify({"ok": False, "message": "Escribe el nombre del titular."}), 400
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             reader.release_card()
@@ -396,7 +445,7 @@ def create_app() -> Flask:
         from keyforge.core.cardinfo import render_markdown
 
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             reader.release_card()
@@ -453,7 +502,7 @@ def create_app() -> Flask:
         from keyforge.core.analysis import analyze_card, render_markdown as analysis_md
 
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             if identity.card_type is CardType.ISO14443_4:
@@ -482,7 +531,7 @@ def create_app() -> Flask:
         Con new_uid también cambia el UID (solo magic)."""
         body = request.get_json(silent=True) or {}
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             if not identity.card_type.is_mifare_classic_family:
@@ -508,7 +557,7 @@ def create_app() -> Flask:
         except HardenError as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             if not identity.card_type.is_mifare_classic_family:
@@ -532,7 +581,7 @@ def create_app() -> Flask:
         """Renueva el secreto de la tarjeta presente: las copias anteriores
         dejan de abrir la cerradura."""
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             reader.release_card()
@@ -560,7 +609,7 @@ def create_app() -> Flask:
     def api_clone_read():
         """Paso 1: vuelca la tarjeta que hay sobre el lector (origen)."""
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             reader.release_card()
@@ -585,7 +634,7 @@ def create_app() -> Flask:
         if dump is None:
             return jsonify({"ok": False, "message": "Primero hay que leer la tarjeta origen."}), 400
         with device_lock:
-            identity = reader.poll()
+            identity = poll_card()
             if identity is None:
                 return jsonify({"ok": False, "message": "No hay ninguna tarjeta sobre el lector."}), 400
             if identity.uid == dump.identity.uid:

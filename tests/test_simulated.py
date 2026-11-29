@@ -75,3 +75,37 @@ def test_gui_demo_mode_places_cards_and_opens_simulated_lock(monkeypatch, tmp_pa
     assert client.post("/api/open").get_json()["ok"]
     assert client.post("/api/sim/place", json={"name": "no-existe"}).status_code == 404
     assert client.post("/api/sim/place", json={}).get_json()["ok"]
+
+
+def test_reader_connection_released_after_granted_access(monkeypatch, tmp_path):
+    """Tras un acceso concedido (que autentica en la tarjeta) se cierra la
+    conexión con ella; si no, el ACR122U real se quedaba enganchado."""
+    import time
+
+    monkeypatch.setenv("KEYFORGE_DEVICE", "sim")
+    monkeypatch.setenv("KEYFORGE_ACCESS_FILE", str(tmp_path / "access.json"))
+    monkeypatch.delenv("KEYFORGE_LOCK_PORT", raising=False)
+    monkeypatch.delenv("KEYFORGE_SIM_CARD", raising=False)
+    from keyforge.web.app import create_app
+
+    app = create_app()
+    client = app.test_client()
+    reader = app.config["KEYFORGE_READER"]
+    client.post("/api/sim/place", json={"name": "fabrica"})
+    assert client.post("/api/assign", json={"holder": "Ana"}).get_json()["ok"]
+    client.post("/api/sim/place", json={})
+    time.sleep(1.2)
+
+    calls = []
+    original = reader.release_card
+    monkeypatch.setattr(reader, "release_card", lambda: (calls.append(time.monotonic()), original())[1])
+    client.post("/api/sim/place", json={"name": "fabrica"})
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        last = client.get("/api/status").get_json()["access"]["last"]
+        if last and last.get("granted"):
+            break
+        time.sleep(0.1)
+    assert last and last["granted"]
+    time.sleep(0.3)
+    assert len(calls) >= 2  # antes y DESPUÉS de verificar el acceso

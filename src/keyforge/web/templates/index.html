@@ -389,6 +389,7 @@
         <div id="ficha-body"></div>
         <button type="button" id="report-btn">Guardar informe</button>
         <button type="button" id="analyze-btn">Analizar seguridad</button>
+        <button type="button" id="magic-btn">¿UID regrabable?</button>
         <button type="button" id="harden-btn" hidden>Securizar tarjeta</button>
         <button type="button" id="restore-btn" hidden>Restaurar de fábrica</button>
         <p id="report-msg" class="side-msg"></p>
@@ -796,6 +797,18 @@ async function hardenCard(restore) {
     msg.textContent = 'No se pudo contactar con el backend.';
   }
 }
+document.getElementById('magic-btn').addEventListener('click', async () => {
+  const msg = document.getElementById('report-msg');
+  if (!window.confirm('Se reescribirá el bloque 0 con sus mismos 16 bytes: la tarjeta no cambia. Excepción: en una tarjeta FUID (bloque 0 escribible una sola vez) se gasta esa escritura. ¿Continuar?')) return;
+  msg.textContent = 'Comprobando el bloque 0… no retires la tarjeta.';
+  try {
+    const r = await fetch('/api/magic', { method: 'POST' });
+    const data = await r.json();
+    msg.textContent = data.ok ? `${data.message} ${data.detail}` : data.message;
+  } catch (e) {
+    msg.textContent = 'No se pudo contactar con el backend.';
+  }
+});
 document.getElementById('harden-btn').addEventListener('click', () => hardenCard(false));
 document.getElementById('restore-btn').addEventListener('click', () => hardenCard(true));
 fetch('/api/harden/available').then(r => r.json()).then(d => {

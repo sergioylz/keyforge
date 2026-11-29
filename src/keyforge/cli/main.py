@@ -9,6 +9,7 @@ Comandos previstos (se van cerrando conforme avanza el desarrollo):
   clone        Clona un dump recuperado a una magic card
   fleet-audit  Audita un lote de tarjetas buscando reutilización de claves
   harden       Securiza una tarjeta Classic propia (claves diversificadas)
+  magic        Comprueba si una Classic tiene el UID regrabable (CUID)
   gui          Arranca la interfaz web local (lectura de tarjetas + apertura manual)
 """
 
@@ -288,6 +289,36 @@ def _save_analysis(uid: str, markdown: str) -> None:
     out = out_dir / f"analisis-{uid}.md"
     out.write_text(markdown, encoding="utf-8")
     click.echo(f"Análisis guardado en {out}")
+
+
+@cli.command()
+@click.option("--yes", is_flag=True, help="No pedir confirmación.")
+def magic(yes: bool) -> None:
+    """Comprueba si la tarjeta Classic tiene el UID regrabable (magic Gen 2 / CUID).
+
+    Reescribe el bloque 0 con sus mismos 16 bytes: una tarjeta original lo
+    rechaza y una CUID lo acepta, sin que la tarjeta cambie. En tarjetas FUID
+    (bloque 0 escribible una sola vez) gasta esa escritura. Las magic Gen 1a
+    solo se detectan con la Proxmark3."""
+    from keyforge.core.magic import check_magic
+
+    with open_device() as device:
+        click.echo("Acerca la tarjeta al lector...")
+        identity = _wait_for_card(device)
+        if identity is None:
+            click.echo("No se detectó ninguna tarjeta.")
+            return
+        if identity.magic:
+            click.echo(f"El lector ya la identifica como magic: {identity.magic}")
+            return
+        if not yes and not click.confirm(
+            f"Se reescribirá el bloque 0 de {identity.uid} con sus mismos bytes. ¿Continuar?"
+        ):
+            return
+        device.release_card()
+        result = check_magic(device, identity)
+    click.echo(result.summary())
+    click.echo(result.detail)
 
 
 @cli.command()

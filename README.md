@@ -117,6 +117,7 @@ keyforge analyze                   # Classic: bits de acceso, contenido y riesgo
 keyforge clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
 keyforge randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
 keyforge harden [--restore]        # securiza una tarjeta propia (o la devuelve a fábrica)
+keyforge magic                     # ¿UID regrabable? (detecta magic Gen 2 / CUID)
 keyforge fleet-audit --cards 10 [--plan] [--html]  # claves reutilizadas, plan con IA e informe HTML
 keyforge llm-models                # lista los modelos de tu API de IA
 keyforge gui                       # GUI en http://127.0.0.1:5000
