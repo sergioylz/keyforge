@@ -176,6 +176,10 @@
     letter-spacing: 0.06em;
     transition: background 0.12s, color 0.12s, box-shadow 0.12s;
   }
+  .card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
+  .card-actions button { width: 100%; padding: 10px 8px; font-size: 12px; white-space: normal; }
+  .card-actions button.wide { grid-column: 1 / -1; }
+  .card-actions button[hidden] { display: none; }
   button::before { content: "[ "; }
   button::after { content: " ]"; }
   button:hover:not(:disabled) { background: var(--accent); color: #031209; box-shadow: var(--glow); }
@@ -387,11 +391,13 @@
       <div class="side-empty" id="ficha-empty">Esperando tarjeta…<br>El informe aparecerá aquí al detectarla.</div>
       <div class="side-content" id="ficha-content" hidden>
         <div id="ficha-body"></div>
-        <button type="button" id="report-btn">Guardar informe</button>
-        <button type="button" id="analyze-btn">Analizar seguridad</button>
-        <button type="button" id="magic-btn">¿UID regrabable?</button>
-        <button type="button" id="harden-btn" hidden>Securizar tarjeta</button>
-        <button type="button" id="restore-btn" hidden>Restaurar de fábrica</button>
+        <div class="card-actions">
+          <button type="button" id="report-btn" class="wide">Guardar informe</button>
+          <button type="button" id="analyze-btn">Analizar seguridad</button>
+          <button type="button" id="magic-btn">¿UID regrabable?</button>
+          <button type="button" id="harden-btn" hidden>Securizar tarjeta</button>
+          <button type="button" id="restore-btn" hidden>Restaurar de fábrica</button>
+        </div>
         <p id="report-msg" class="side-msg"></p>
         <div id="report-out" class="md" style="display:none;"></div>
       </div>
