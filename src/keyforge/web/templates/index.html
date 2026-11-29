@@ -176,6 +176,17 @@
     letter-spacing: 0.06em;
     transition: background 0.12s, color 0.12s, box-shadow 0.12s;
   }
+  .kf-modal { position: fixed; inset: 0; background: rgba(2, 6, 4, 0.78); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+  .kf-modal[hidden] { display: none; }
+  .kf-dialog { width: min(520px, 100%); background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--glow); padding: 20px 22px; font-family: var(--font-mono); }
+  .kf-dialog.danger { border-color: var(--danger); box-shadow: 0 0 18px var(--danger-soft); }
+  .kf-dialog h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  .kf-dialog.danger h2 { color: var(--danger); }
+  .kf-dialog p { margin: 0 0 18px; line-height: 1.55; font-size: 13px; color: var(--ink); white-space: pre-line; }
+  .kf-dialog .kf-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  .kf-dialog .kf-row button { font-size: 12px; padding: 10px 16px; }
+  .kf-dialog.danger #kf-ok { border-color: var(--danger); color: var(--danger); }
+  .kf-dialog.danger #kf-ok:hover { background: var(--danger); color: #12060a; box-shadow: none; }
   .card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
   .card-actions button { width: 100%; padding: 10px 8px; font-size: 12px; white-space: normal; }
   .card-actions button.wide { grid-column: 1 / -1; }
@@ -411,7 +422,52 @@
     </footer>
   </div>
 
+<div class="kf-modal" id="kf-modal" hidden>
+  <div class="kf-dialog" role="dialog" aria-modal="true" aria-labelledby="kf-title" aria-describedby="kf-text">
+    <h2 id="kf-title">Confirmar</h2>
+    <p id="kf-text"></p>
+    <div class="kf-row">
+      <button type="button" class="link-btn" id="kf-cancel">Cancelar</button>
+      <button type="button" id="kf-ok">Continuar</button>
+    </div>
+  </div>
+</div>
 <script>
+// Confirmación dentro de la propia GUI (en lugar de window.confirm).
+// Devuelve una promesa: true si se acepta, false si se cancela o se pulsa Esc.
+function askConfirm(text, opts = {}) {
+  const modal = document.getElementById('kf-modal');
+  const dialog = modal.querySelector('.kf-dialog');
+  const ok = document.getElementById('kf-ok');
+  const cancel = document.getElementById('kf-cancel');
+  document.getElementById('kf-title').textContent = opts.title || (opts.danger ? 'Atención' : 'Confirmar');
+  document.getElementById('kf-text').textContent = text;
+  ok.textContent = opts.ok || 'Continuar';
+  dialog.classList.toggle('danger', !!opts.danger);
+  const previous = document.activeElement;
+  modal.hidden = false;
+  (opts.danger ? cancel : ok).focus();
+  return new Promise(resolve => {
+    function close(value) {
+      modal.hidden = true;
+      ok.removeEventListener('click', onOk);
+      cancel.removeEventListener('click', onCancel);
+      modal.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      if (previous && previous.focus) previous.focus();
+      resolve(value);
+    }
+    function onOk() { close(true); }
+    function onCancel() { close(false); }
+    function onBackdrop(e) { if (e.target === modal) close(false); }
+    function onKey(e) { if (e.key === 'Escape') close(false); }
+    ok.addEventListener('click', onOk);
+    cancel.addEventListener('click', onCancel);
+    modal.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
   const ring = document.getElementById('ring');
   const stageLabel = document.getElementById('stage-label');
   const cardFields = document.getElementById('card-fields');
@@ -461,7 +517,7 @@
       });
       const del = document.createElement('button'); del.className = 'link-btn'; del.textContent = 'Quitar';
       del.addEventListener('click', async () => {
-        if (!confirm('¿Quitar la tarjeta de ' + c.holder + '?')) return;
+        if (!(await askConfirm('Se quitará la tarjeta de ' + c.holder + ' del control de acceso. La tarjeta no se modifica.', { title: 'Quitar tarjeta', ok: 'Quitar', danger: true }))) return;
         await fetch('/api/cards/' + encodeURIComponent(c.uid), { method: 'DELETE' });
         refresh();
       });
@@ -635,7 +691,7 @@
     assignBtn.disabled = true;
     const holder = holderInput.value.trim();
     if (!holder) { assignMessage = { ok: false, text: 'Escribe el nombre del titular.' }; refresh(); return; }
-    if (!confirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará registrada a nombre de ' + holder + '. ¿Continuar?')) { refresh(); return; }
+    if (!(await askConfirm('Se escribirán 16 bytes aleatorios en el bloque 4 de esta tarjeta y quedará registrada a nombre de ' + holder + '.', { title: 'Registrar tarjeta', ok: 'Registrar' }))) { refresh(); return; }
     try {
       const res = await fetch('/api/assign', { method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ check_uid: checkUid.checked, holder: holder, allowed: allowedInput.checked, rolling: rollingInput.checked }) });
@@ -649,7 +705,7 @@
   });
 
   revokeBtn.addEventListener('click', async () => {
-    if (!confirm('Se escribirá un secreto nuevo en la tarjeta que hay sobre el lector. Las copias hechas antes dejarán de abrir. ¿Continuar?')) { return; }
+    if (!(await askConfirm('Se escribirá un secreto nuevo en la tarjeta que hay sobre el lector. Las copias hechas antes dejarán de abrir.', { title: 'Revocar copias', ok: 'Revocar' }))) { return; }
     try {
       const res = await fetch('/api/revoke', { method: 'POST' });
       const data = await res.json();
@@ -661,7 +717,7 @@
   });
 
   unassignBtn.addEventListener('click', async () => {
-    if (!confirm('¿Borrar todas las tarjetas registradas y el registro de accesos? Las tarjetas no se modifican.')) { return; }
+    if (!(await askConfirm('Se borrarán todas las tarjetas registradas y el registro de accesos. Las tarjetas no se modifican.', { title: 'Borrar todo', ok: 'Borrar', danger: true }))) { return; }
     await fetch('/api/unassign', { method: 'POST' });
     assignMessage = null;
     refresh();
@@ -671,11 +727,11 @@
   const randomizeUidBtn = document.getElementById('randomize-uid-btn');
   function randomizeSetEnabled(on) { randomizeBtn.disabled = !on; randomizeUidBtn.disabled = !on; }
   randomizeBtn.addEventListener('click', async () => {
-    if (!confirm('Se borrará el contenido de la tarjeta que hay sobre el lector (no las claves). ¿Continuar?')) { return; }
+    if (!(await askConfirm('Se borrará el contenido de la tarjeta que hay sobre el lector (no las claves).', { title: 'Reiniciar tarjeta de pruebas', ok: 'Reiniciar', danger: true }))) { return; }
     await cloneCall('/api/randomize', { new_uid: false });
   });
   randomizeUidBtn.addEventListener('click', async () => {
-    if (!confirm('Se borrará el contenido y se cambiará el UID de la tarjeta que hay sobre el lector (solo funciona en tarjetas magic). ¿Continuar?')) { return; }
+    if (!(await askConfirm('Se borrará el contenido y se cambiará el UID de la tarjeta que hay sobre el lector (solo funciona en tarjetas magic).', { title: 'Reiniciar con UID nuevo', ok: 'Reiniciar', danger: true }))) { return; }
     await cloneCall('/api/randomize', { new_uid: true });
   });
 
@@ -789,10 +845,10 @@ document.getElementById('analyze-btn').addEventListener('click', async () => {
 async function hardenCard(restore) {
   const msg = document.getElementById('report-msg');
   const out = document.getElementById('report-out');
-  const text = restore
-    ? 'Se devolverán las claves de fábrica y los permisos de transporte. ¿Continuar?'
-    : 'Se cambiarán las claves y los permisos de todos los sectores. Solo se podrá deshacer con la clave maestra del .env. Úsalo solo con tarjetas propias. ¿Continuar?';
-  if (!window.confirm(text)) return;
+  const ok = restore
+    ? await askConfirm('Se devolverán las claves de fábrica y los permisos de transporte. Los datos de la tarjeta no se tocan.', { title: 'Restaurar de fábrica', ok: 'Restaurar' })
+    : await askConfirm('Se cambiarán las claves y los permisos de todos los sectores.\nSolo se podrá deshacer con la clave maestra del .env. Úsalo solo con tarjetas propias.', { title: 'Securizar tarjeta', ok: 'Securizar', danger: true });
+  if (!ok) return;
   msg.textContent = restore ? 'Restaurando… no retires la tarjeta.' : 'Securizando sector a sector… no retires la tarjeta.';
   try {
     const r = await fetch('/api/harden', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ restore }) });
@@ -805,7 +861,7 @@ async function hardenCard(restore) {
 }
 document.getElementById('magic-btn').addEventListener('click', async () => {
   const msg = document.getElementById('report-msg');
-  if (!window.confirm('Se reescribirá el bloque 0 con sus mismos 16 bytes: la tarjeta no cambia. Excepción: en una tarjeta FUID (bloque 0 escribible una sola vez) se gasta esa escritura. ¿Continuar?')) return;
+  if (!(await askConfirm('Se reescribirá el bloque 0 con sus mismos 16 bytes: la tarjeta no cambia.\nExcepción: en una tarjeta FUID (bloque 0 escribible una sola vez) se gasta esa escritura.', { title: '¿UID regrabable?', ok: 'Comprobar' }))) return;
   msg.textContent = 'Comprobando el bloque 0… no retires la tarjeta.';
   try {
     const r = await fetch('/api/magic', { method: 'POST' });
