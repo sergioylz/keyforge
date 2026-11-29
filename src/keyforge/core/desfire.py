@@ -381,6 +381,27 @@ def _assess(info: DesfireInfo) -> None:
     info.score = min(100, sum(p for _, p in parts))
 
 
+def default_key_line(info: DesfireInfo) -> str:
+    if info.default_master_key is True:
+        return "**Clave de fábrica: SÍ.** " + info.default_key_detail
+    if info.default_master_key is False:
+        return "**Clave de fábrica: no.** " + info.default_key_detail
+    if info.default_key_detail:
+        return "**Clave de fábrica: no se pudo comprobar.** " + info.default_key_detail
+    return "Clave de fábrica: sin comprobar (botón «¿Clave de fábrica?» o `analyze --check-key`)."
+
+
+def default_key_short(info: DesfireInfo) -> str:
+    """Una frase para el mensaje de la GUI y la CLI; vacía si no se comprobó."""
+    if info.default_master_key is True:
+        return "Clave maestra DE FÁBRICA."
+    if info.default_master_key is False:
+        return "La clave maestra no es la de fábrica."
+    if info.default_key_detail:
+        return "No se pudo comprobar la clave de fábrica."
+    return ""
+
+
 def render_markdown(info: DesfireInfo, uid: str) -> str:
     from keyforge.core.analysis import level_for
 
@@ -403,19 +424,12 @@ def render_markdown(info: DesfireInfo, uid: str) -> str:
     if info.key_settings_readable:
         yn = lambda v: "sí" if v else "no"  # noqa: E731
         out.append(f"- Cifrado: {info.master_key_crypto}")
-        if info.default_master_key is True:
-            out.append("- **Clave de fábrica: SÍ.** " + info.default_key_detail)
-        elif info.default_master_key is False:
-            out.append("- Clave de fábrica: no. " + info.default_key_detail)
-        elif info.default_key_detail:
-            out.append("- Clave de fábrica: no se pudo comprobar. " + info.default_key_detail)
-        else:
-            out.append("- Clave de fábrica: sin comprobar (botón «¿Clave de fábrica?» o `analyze --check-key`).")
         out.append(f"- Listar aplicaciones sin clave: {yn(info.free_directory_list)}")
         out.append(f"- Crear o borrar aplicaciones sin clave: {yn(info.free_create_delete)}")
         out.append(f"- Clave maestra modificable: {yn(info.master_key_changeable)}; configuración modificable: {yn(info.config_changeable)}")
     else:
-        out.append("- No legible sin autenticación.")
+        out.append("- Configuración no legible sin autenticación.")
+    out.append("- " + default_key_line(info))
     out += ["", "### Aplicaciones", ""]
     if info.applications is None:
         out.append(f"- No se pueden listar ({info.applications_status}).")

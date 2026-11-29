@@ -273,6 +273,10 @@ def analyze(sectors: int, check_key: bool) -> None:
                 click.echo(f"Error hablando con la tarjeta: {exc}")
                 return
             markdown = desfire_md(info, identity.uid)
+            from keyforge.core.desfire import default_key_short
+
+            if default_key_short(info):
+                click.echo(default_key_short(info) + " " + info.default_key_detail)
             _save_analysis(identity.uid, markdown)
             return
         if not identity.card_type.is_mifare_classic_family:

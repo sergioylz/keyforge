@@ -474,7 +474,7 @@ def create_app() -> Flask:
     def _analyze_desfire(identity, check_key: bool = False):
         """Inventario DESFire sin claves (se llama con device_lock tomado)."""
         from keyforge.core.analysis import level_for
-        from keyforge.core.desfire import NOT_DESFIRE_MESSAGE, DesfireError, inventory, render_markdown as desfire_md
+        from keyforge.core.desfire import NOT_DESFIRE_MESSAGE, DesfireError, default_key_short, inventory, render_markdown as desfire_md
 
         transceive = getattr(reader, "transceive", None)
         if transceive is None:
@@ -493,7 +493,10 @@ def create_app() -> Flask:
         out.write_text(markdown, encoding="utf-8")
         return jsonify({
             "ok": True, "score": info.score, "level": level_for(info.score), "markdown": markdown,
-            "message": f"{info.generation}: riesgo {info.score}/100 ({level_for(info.score)}). Guardado en {out}",
+            "message": " ".join(filter(None, [
+                f"{info.generation}: riesgo {info.score}/100 ({level_for(info.score)}).",
+                default_key_short(info), f"Guardado en {out}",
+            ])),
         })
 
     @app.route("/api/analyze", methods=["POST"])

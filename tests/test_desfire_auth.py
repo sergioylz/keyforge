@@ -84,3 +84,35 @@ def test_gui_check_key(monkeypatch, tmp_path):
     checked = client.post("/api/analyze", json={"check_key": True}).get_json()
     assert "sin comprobar" in plain["markdown"]
     assert "Clave de fábrica: SÍ" in checked["markdown"] and checked["score"] >= plain["score"]
+
+
+def test_result_shown_even_if_key_settings_are_hidden():
+    """Una DESFire bien configurada no deja leer GetKeySettings sin clave: el
+    resultado de la comprobación tiene que verse igualmente."""
+    d, ident = _dev("desfire")
+
+    def hidden_settings(apdu):
+        apdu = bytes(apdu)
+        if apdu[1] == 0x45 and d._desfire_app is None:
+            return b"", 0x91, 0xAE
+        return d.transceive(apdu)
+
+    info = inventory(hidden_settings, ident.uid, check_default_key=True)
+    assert not info.key_settings_readable and info.default_master_key is True
+    md = render_markdown(info, ident.uid)
+    assert "Configuración no legible" in md and "Clave de fábrica: SÍ" in md
+
+
+def test_gui_message_mentions_result(monkeypatch, tmp_path):
+    monkeypatch.setenv("KEYFORGE_DEVICE", "sim")
+    monkeypatch.setenv("KEYFORGE_ACCESS_FILE", str(tmp_path / "access.json"))
+    monkeypatch.setenv("KEYFORGE_REPORTS_DIR", str(tmp_path))
+    monkeypatch.delenv("KEYFORGE_LOCK_PORT", raising=False)
+    monkeypatch.delenv("KEYFORGE_SIM_CARD", raising=False)
+    from keyforge.web.app import create_app
+
+    client = create_app().test_client()
+    client.post("/api/sim/place", json={"name": "desfire-apps"})
+    msg = client.post("/api/analyze", json={"check_key": True}).get_json()["message"]
+    assert "no es la de fábrica" in msg
+    assert "fábrica" not in client.post("/api/analyze").get_json()["message"]
