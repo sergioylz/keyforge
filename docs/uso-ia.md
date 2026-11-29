@@ -1,6 +1,6 @@
 # Registro de uso de IA en el desarrollo
 
-Última actualización: 2026-10-17 (tarde)
+Última actualización: 2026-11-29
 
 Este documento recoge, para cada tarea del desarrollo, qué herramienta/agente
 de IA se ha usado, para qué, y el grado de automatización alcanzado —desde
