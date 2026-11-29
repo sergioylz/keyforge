@@ -40,3 +40,8 @@ Thumbs.db
 *.log
 logs/
 reports/
+
+# --- Vídeos y grabaciones de la demo (pesados) ---
+*.mp4
+*.mov
+*.mkv

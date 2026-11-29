@@ -1,179 +1,211 @@
 # KeyForge
 
-Herramienta en Python para **auditar y clonar tarjetas MIFARE Classic** y
-generar informes defensivos de cualquier tarjeta NFC que identifique. Se
-desarrolla para la asignatura *Proyectos de Ciberseguridad – Desarrollo de
-herramientas* (U-TAD), con el objetivo de llegar a un equivalente software a
-una Proxmark3: reconocer el tipo de tarjeta, recuperar claves, volcar y
-clonar, auditar una flota y validar el resultado contra una cerradura real.
+**Auditoría de tarjetas NFC de control de acceso:** identifica la tarjeta, mide su
+riesgo, demuestra en laboratorio cómo se copia y propone cómo protegerla.
 
-> **Uso exclusivamente autorizado.** Se desarrolla y prueba solo con hardware
-> propio de laboratorio (tarjetas compradas para pruebas, lector ACR122U y
-> una cerradura propia). No está autorizado su uso contra sistemas de terceros
-> sin consentimiento explícito.
+KeyForge cubre MIFARE Classic de punta a punta (análisis, clonado, auditoría de
+flota y securización), inventaría tarjetas DESFire, integra un control de acceso
+con cerradura física y genera planes de remediación e informes con ayuda de un
+LLM. Funciona con un lector **ACR122U** de unos 30 €, con una **Proxmark3** o en
+**modo demo** sin hardware, desde la línea de comandos o desde una GUI web local.
 
-## Estado
+![GUI de KeyForge en modo demo: lector simulado, tarjeta detectada, empleado registrado e informe de vulnerabilidades](docs/img/gui.png)
 
-Entrega intermedia. Qué está completado, en curso o pendiente: [`docs/estado.md`](docs/estado.md).
-Planificación: [`docs/plan.md`](docs/plan.md). Registro del uso de IA en el
-desarrollo: [`docs/uso-ia.md`](docs/uso-ia.md).
+> [!WARNING]
+> **Solo para tarjetas y sistemas propios o con autorización expresa.** KeyForge
+> se ha desarrollado y probado únicamente con hardware propio de laboratorio.
+> Leer, copiar o modificar tarjetas de terceros sin permiso puede ser delito.
+> Las tarjetas de pago se detectan y se rechazan a propósito.
 
-## Qué hace hoy
+## Qué hace
 
-- Identifica el tipo de tarjeta (MIFARE Classic 1K/4K/Mini, Ultralight/NTAG, ISO 14443-4) y muestra una ficha defensiva con sus vulnerabilidades conocidas y qué hacer.
-- Recupera claves con un diccionario de claves conocidas.
-- Vuelca y clona tarjetas MIFARE Classic, incluido el UID en tarjetas magic CUID.
-- Audita una flota de tarjetas y detecta claves reutilizadas.
-- Control de acceso de demostración con cerradura (Arduino + relé), con revocación de copias.
-- Informe en Markdown con un resumen redactado por un LLM, opcional.
-- Securiza tarjetas Classic propias dentro de lo posible: claves diversificadas por tarjeta y permisos de producción.
-- Plan de remediación con IA e informe de auditoría en HTML.
-- GUI web local con estilo de terminal y modo demo sin hardware.
+| Área | Funcionalidad |
+|---|---|
+| **Identificación** | Tipo de tarjeta por el ATR (MIFARE Classic, Ultralight/NTAG, ISO 14443-4; 125 kHz con la Proxmark3) y ficha defensiva con vulnerabilidades conocidas y qué hacer |
+| **MIFARE Classic** | Diccionario de claves conocidas, volcado, decodificación de los bits de acceso, MAD, NDEF y monederos, y **riesgo de 0 a 100** con su desglose |
+| **Tarjetas magic** | Distingue una Classic original de una magic Gen 2 / CUID (UID regrabable) |
+| **Clonado** | Copia con un solo lector, incluido el UID en tarjetas CUID; reinicio de tarjetas de prueba |
+| **Flota** | Audita varias tarjetas seguidas, detecta claves reutilizadas y calcula el riesgo de la flota |
+| **Securización** | Claves diversificadas por tarjeta y sector (HMAC-SHA256) y permisos de producción, verificado sector a sector y reversible |
+| **DESFire** | Inventario sin claves: generación, configuración, aplicaciones, ficheros, contenido de acceso libre y, si se pide, si la clave maestra es la de fábrica |
+| **Control de acceso** | Cerradura con Arduino y relé; empleados con permisos, registro de accesos y **secreto rotatorio** que delata una copia en uso |
+| **IA** | Resumen del informe y plan de remediación redactados por un LLM; las prioridades las fijan reglas propias y al modelo nunca llegan UID, claves ni contenido |
+| **Informes** | Markdown y un informe de auditoría en un único HTML imprimible |
 
-El ataque *nested* (criptoanálisis de Crypto1) queda fuera de esta asignatura y pasa al TFG (ver `docs/estado.md`).
+## Instalación
 
-## Arquitectura
-
-```
-src/keyforge/
-├── core/      # modelos, catálogo de fichas por tipo de tarjeta, estrategia
-├── devices/   # abstracción de hardware (ACR122U por PC/SC; cerradura por Arduino)
-├── attacks/   # diccionario de claves y orquestación del ataque
-├── crypto/    # primitivas Crypto1 (pendiente)
-├── fleet/     # auditoría de flota
-├── ai/        # resumen opcional del informe con un LLM
-├── web/       # GUI Flask
-└── cli/       # línea de comandos
-```
-
-`devices/base.py` define la interfaz del lector, de modo que el motor de
-ataque no depende del lector concreto y se podrá añadir una Proxmark3.
-
-## Hardware
-
-- Lector **ACS ACR122U** (USB, driver CCID normal), o
-- **Proxmark3** (Easy u otra) con el cliente **Iceman**, que se instala aparte y KeyForge ejecuta como programa externo (no se incluye en este repositorio, que así no queda ligado a su licencia GPL-3.0). Con la Proxmark3 KeyForge ve también tarjetas de 125 kHz.
-- Tarjetas MIFARE Classic 1K de prueba y tarjetas magic CUID (bloque 0 regrabable) como destino de clonado.
-- Opcional, para la cerradura: Arduino + módulo relé 5 V + cerradura 12 V ([`hardware/README.md`](hardware/README.md)).
-
-## Instalación en Linux (Kali, Debian, Ubuntu)
-
-KeyForge se instala como un comando, `keyforge`:
+### Linux (Kali, Debian, Ubuntu)
 
 ```bash
 git clone https://github.com/sergioylz/keyforge.git
 cd keyforge
 ./scripts/install-linux.sh      # pregunta antes de cada paso que usa sudo
+cp config/.env.example .env
 keyforge --device sim gui       # modo demo, en http://127.0.0.1:5000
 ```
 
-El script instala `pcscd` y `libpcsclite-dev` (necesarios para el ACR122U),
-puede bloquear los módulos del kernel `pn533`, que capturan el lector y no
-dejan que lo use `pcscd`, añade tu usuario al grupo `dialout` (puerto serie
-de la cerradura, `/dev/ttyACM0` o `/dev/ttyUSB0` en `KEYFORGE_LOCK_PORT`) e
-instala KeyForge con `pipx`. Solo para el modo
-demo basta con `pipx install .`. Con el lector conectado, `pcsc_scan`
-comprueba que el sistema lo ve.
+El script instala `pcscd`, `pcsc-tools`, `libpcsclite-dev` y `pipx`; bloquea los
+módulos del kernel `pn533`, que capturan el ACR122U e impiden que lo use
+`pcscd`; añade tu usuario al grupo `dialout` para el puerto serie de la
+cerradura, e instala KeyForge con `pipx`. Con el lector conectado, `pcsc_scan`
+comprueba que el sistema lo ve. Solo para el modo demo basta con `pipx install .`.
 
-## Instalación en Windows
+### Windows
 
-Requiere Python 3.10 o superior (en Windows, 3.12 o 3.13: `pyscard` no tiene
-paquete para 3.14).
+Requiere Python 3.12 o 3.13 (`pyscard` no tiene paquete para 3.14).
 
-```bash
-git clone <url-de-este-repo>
+```powershell
+git clone https://github.com/sergioylz/keyforge.git
 cd keyforge
-python3 -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+python -m venv .venv
+.venv\Scripts\activate
 pip install -e ".[lector]"
-cp config/.env.example .env    # Windows: copy config\.env.example .env
+copy config\.env.example .env
+keyforge gui
 ```
 
-El `.env` está ignorado por git. Para ejecutar KeyForge no hace falta ninguna
-clave: la API de IA es opcional (ver más abajo).
+El ACR122U debe usar el driver CCID normal de Windows.
 
-## Modo demo (sin hardware)
+### Configuración
 
-En la GUI, el interruptor «Modo demo» (arriba a la derecha) cambia en caliente
-entre el lector real y uno simulado. También se puede arrancar directamente en
-modo demo:
+Todo es opcional y va en el `.env` de la carpeta desde la que se ejecuta
+`keyforge`. El `.env` está en `.gitignore`: **no lo subas nunca**.
 
-```bash
-keyforge --device sim gui
-```
-
-La GUI muestra una «mesa de pruebas» con tarjetas de ejemplo (llavero de
-fábrica, monedero mal configurado, llavero magic CUID, tarjeta NFC con URL,
-DESFire EV1 vacía, DESFire con aplicaciones y ficheros, y tarjeta de pago) y una cerradura simulada. Se puede recorrer
-todo: análisis, empleados, clonado, detección de copias, flota y plan con IA.
-En la CLI, `KEYFORGE_SIM_CARD=<nombre>` elige la tarjeta puesta (por defecto,
-`fabrica`).
+| Variable | Para qué |
+|---|---|
+| `KEYFORGE_DEVICE` | Lector por defecto: `acr122u` (por defecto), `pm3` o `sim` |
+| `KEYFORGE_LOCK_PORT` | Puerto del Arduino de la cerradura (`COM5`, `/dev/ttyACM0`…) |
+| `KEYFORGE_LLM_API_KEY`, `KEYFORGE_LLM_BASE_URL`, `KEYFORGE_LLM_MODEL` | API compatible con OpenAI para los textos con IA (por ejemplo Groq) |
+| `KEYFORGE_MASTER_KEY` | Clave maestra para `harden` (32 bytes en hexadecimal). **Guarda una copia aparte**: sin ella, las tarjetas securizadas no se pueden recuperar |
+| `KEYFORGE_PM3_PATH`, `KEYFORGE_PM3_PORT` | Cliente Iceman y puerto de la Proxmark3 |
+| `KEYFORGE_ACCESS_FILE`, `KEYFORGE_DUMPS_DIR` | Dónde se guardan los empleados y los volcados (por defecto en `dumps/`, ignorado por git) |
 
 ## Uso
 
+### GUI
+
 ```bash
-keyforge read                      # identifica la tarjeta y muestra su ficha
-keyforge read --report [--ai]      # además guarda reports/<uid>.md
-keyforge attack [--plan]           # recupera claves (diccionario) y, con --plan, plan de remediación
-keyforge analyze [--check-key]     # Classic: bits de acceso, contenido y riesgo 0-100; DESFire: inventario (+ clave de fábrica)
-keyforge clone [--block0]          # clona con un solo lector (--block0: también el UID, solo magic)
-keyforge randomize [--uid]         # deja una tarjeta de PRUEBAS con datos aleatorios
-keyforge harden [--restore]        # securiza una tarjeta propia (o la devuelve a fábrica)
-keyforge magic                     # ¿UID regrabable? (detecta magic Gen 2 / CUID)
-keyforge fleet-audit --cards 10 [--plan] [--html]  # claves reutilizadas, plan con IA e informe HTML
-keyforge llm-models                # lista los modelos de tu API de IA
-keyforge gui                       # GUI en http://127.0.0.1:5000
-keyforge --device pm3 read         # cualquier comando con la Proxmark3
+keyforge gui        # http://127.0.0.1:5000
 ```
 
-Para usar la Proxmark3, instala el cliente Iceman, comprueba que conecta y
-pon en tu `.env` `KEYFORGE_PM3_PATH` (ruta al ejecutable) y `KEYFORGE_PM3_PORT`
-(por ejemplo `COM5`). `KEYFORGE_DEVICE=pm3` la deja como lector por defecto.
+Al acercar una tarjeta aparecen su ficha y los botones que le corresponden:
+analizar seguridad, ¿UID regrabable?, securizar o, en DESFire, ¿clave de
+fábrica? Desde la misma página se gestionan los empleados, se clona, se audita
+una flota y se generan el plan de remediación y el informe HTML. Las acciones
+más delicadas (registrar, securizar, comprobar el bloque 0 o la clave de
+fábrica, reiniciar o borrar) piden confirmación.
 
-Cada comando admite `--help`. `python -m keyforge` equivale a `keyforge`.
+### Modo demo
 
-### Securizar tarjetas MIFARE Classic
+El interruptor **«Modo demo»**, arriba a la derecha, cambia en caliente entre el
+lector real y uno simulado, con cerradura simulada y una mesa de siete tarjetas
+de ejemplo: Classic de fábrica, monedero mal configurado, magic CUID, tarjeta
+NFC con una URL, DESFire vacía, DESFire con aplicaciones y ficheros, y tarjeta
+de pago. Los empleados de la demo se guardan aparte de los reales. También se
+puede arrancar directamente en modo demo con `keyforge --device sim gui`.
 
-Crypto1 está roto: ninguna tarjeta Classic es imposible de clonar. `harden`
-sube el coste del ataque y limita el daño:
+### CLI
 
-- Claves A y B distintas por tarjeta y sector, derivadas de `KEYFORGE_MASTER_KEY`
-  (HMAC-SHA256). El diccionario deja de funcionar y romper una tarjeta no da las
-  claves de las demás.
-- Permisos de producción: la clave A solo lee; solo la B escribe y cambia claves.
-- Con el secreto rotatorio del control de acceso, una copia queda delatada en
-  cuanto se usan la original y el clon.
-
-Los sectores MAD/NDEF y los de clave desconocida no se tocan, cada sector se
-verifica tras escribirlo y `harden --restore` lo deshace. Guarda una copia de la
-clave maestra: sin ella, las tarjetas securizadas no se pueden recuperar.
-Pruébalo primero con un llavero de laboratorio.
-
-### Resumen con IA (opcional)
-
-Con una clave de una API compatible con OpenAI (por ejemplo Groq), edita tu
-`.env` local:
-
-```
-KEYFORGE_LLM_API_KEY=...
-KEYFORGE_LLM_BASE_URL=https://api.groq.com/openai/v1
-KEYFORGE_LLM_MODEL=openai/gpt-oss-20b
+```bash
+keyforge read [--report] [--ai]      # identifica la tarjeta y muestra su ficha
+keyforge attack [--plan]             # claves por diccionario y plan de remediación
+keyforge analyze [--check-key]       # Classic: riesgo 0-100; DESFire: inventario (+ clave de fábrica)
+keyforge magic                       # ¿UID regrabable? (magic Gen 2 / CUID)
+keyforge clone [--block0]            # clona con un solo lector (--block0: también el UID)
+keyforge randomize [--uid]           # reinicia una tarjeta de pruebas
+keyforge harden [--restore]          # securiza una tarjeta propia o la devuelve a fábrica
+keyforge fleet-audit --cards 10 [--plan] [--html]
+keyforge llm-models                  # modelos disponibles en tu API de IA
+keyforge --device pm3 <comando>      # cualquier comando con la Proxmark3
 ```
 
-Solo se envían al modelo datos del catálogo (tipo de tarjeta, vulnerabilidades,
-recomendaciones); nunca el UID, el ATR ni el contenido de la tarjeta. Sin
-clave, el informe sale igual, sin ese apartado.
+Cada comando admite `--help`.
+
+## Cómo funciona
+
+### Arquitectura
+
+```
+src/keyforge/
+├── devices/   # interfaz común NFCDevice: ACR122U (PC/SC), Proxmark3 (Iceman), simulador
+├── core/      # fichas por tipo, análisis de Classic, DESFire, detección de magic
+├── attacks/   # diccionario de claves y orquestación
+├── fleet/     # auditoría de flota
+├── ai/        # informe y plan de remediación con un LLM
+├── web/       # GUI (Flask)
+├── cli/       # línea de comandos (click)
+├── access.py  # control de acceso: empleados, secreto rotatorio
+├── harden.py  # securización de tarjetas Classic
+└── clone.py   # volcado y clonado
+```
+
+Toda la lógica habla con el lector a través de `devices/base.py`, así que el
+ACR122U, la Proxmark3 y el simulador son intercambiables. La Proxmark3 se usa
+ejecutando el cliente **Iceman** como programa externo, que no se incluye aquí
+(licencia GPL-3.0).
+
+### Securizar una MIFARE Classic
+
+Crypto1 está roto: ninguna Classic es imposible de clonar con un ataque
+*nested* o *hardnested*. `harden` elimina el ataque barato y limita el daño:
+
+- **Claves diversificadas:** A y B distintas por tarjeta y sector, derivadas de
+  la clave maestra con HMAC-SHA256. El diccionario deja de funcionar y romper
+  una tarjeta no da las claves de las demás.
+- **Permisos de producción:** la clave A solo lee y solo la B escribe y cambia
+  claves; en monederos, A solo resta saldo y solo B lo suma.
+- **Sin inutilizar sectores:** los bits de acceso se validan antes de escribir,
+  cada sector se verifica, el proceso se detiene ante el primer fallo, los
+  sectores MAD/NDEF no se tocan y `--restore` lo deshace.
+
+Combinado con el **secreto rotatorio** del control de acceso, si se usan una
+tarjeta y su clon, el segundo en llegar trae el secreto anterior y se rechaza
+como «posible copia en uso», aunque tenga el mismo UID.
+
+### IA
+
+El código resume la auditoría en hechos y reglas propias los convierten en
+hallazgos con prioridad; el LLM solo redacta el plan a partir de recuentos.
+Nunca recibe UID, claves ni contenido de las tarjetas (hay un test que lo
+comprueba). Sin clave de API, todo funciona igual y el plan sale con las reglas.
+
+## Hardware
+
+- Lector **ACS ACR122U** (USB) o **Proxmark3** con el cliente Iceman.
+- Tarjetas MIFARE Classic 1K de prueba y tarjetas magic CUID como destino de clonado.
+- Opcional, para la cerradura: Arduino Uno, módulo relé de 5 V y cerradura de
+  12 V. Esquema y sketch en [`hardware/`](hardware/README.md).
 
 ## Pruebas
 
 ```bash
+pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-Los tests usan lectores y tarjetas simulados, así que no necesitan hardware.
-Los scripts de `scripts/` son pruebas manuales contra el lector real.
+Los tests usan lectores y tarjetas simulados, así que se ejecutan sin hardware.
+El simulador aplica los bits de acceso como una tarjeta real. Los scripts de
+`scripts/` son pruebas manuales contra el lector real.
 
-## Seguridad del repositorio
+## Estado y limitaciones
 
-No se versionan credenciales ni claves de API. `.env`, `dumps/` (claves de las
-tarjetas) y `reports/` están en `.gitignore`.
+| Validado con hardware real | Solo con simulador o pendiente |
+|---|---|
+| ACR122U, diccionario, volcado y clonado con UID en CUID | Análisis de Classic sobre una tarjeta real (captura pendiente) |
+| Auditoría de flota con 10 llaveros | Securización, detección de magic y secreto rotatorio con la cerradura |
+| Cerradura con verificación del secreto | Aplicaciones, ficheros y clave de fábrica en DESFire |
+| Inventario de una DESFire EV1 y rechazo de una tarjeta de pago | Proxmark3 (adaptador con tests, sin validar en hardware) |
+| Plan de remediación con la API real | Ultralight/NTAG y tarjetas de 125 kHz |
+
+Fuera de alcance por ahora: criptoanálisis propio de Crypto1 (*nested*,
+*hardnested*) y auditoría de DESFire con claves propias.
+
+El detalle está en [`docs/estado.md`](docs/estado.md), y el registro del uso de
+IA en el desarrollo, en [`docs/uso-ia.md`](docs/uso-ia.md).
+
+## Sobre el proyecto
+
+Proyecto de la asignatura *Proyectos de Ciberseguridad – Desarrollo de
+herramientas* (U-TAD, 2026) y base de un futuro TFG. Referencias principales:
+Garcia et al., *Dismantling MIFARE Classic* (ESORICS 2008), y la hoja de datos
+de NXP MF1S50 (MIFARE Classic EV1 1K).
