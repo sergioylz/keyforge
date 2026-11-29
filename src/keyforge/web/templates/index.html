@@ -248,6 +248,7 @@
   .access-verdict.show { display: block; }
   .access-verdict.ok { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
   .access-verdict.bad { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+  .access-verdict.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
 
   button.link-btn {
     align-self: flex-start;
@@ -382,7 +383,7 @@
     <div class="access" id="clone-panel">
       <h2>Clonar tarjeta</h2>
       <div class="clone-line" id="clone-line">Acerca la tarjeta ORIGEN y pulsa «Leer origen».</div>
-      <label class="check" id="block0-label" style="display:none;"><input type="checkbox" id="clone-block0"> Escribir también el UID (solo tarjetas magic)</label>
+      <label class="check" id="block0-label" style="display:none;"><input type="checkbox" id="clone-block0" checked> Copiar también el UID (si el destino es una magic CUID)</label>
       <div class="clone-actions">
         <button class="open-btn" id="clone-read-btn" disabled>Leer origen</button>
         <button class="open-btn" id="clone-write-btn" style="display:none;" disabled>Escribir en esta tarjeta</button>
@@ -668,10 +669,17 @@ function askConfirm(text, opts = {}) {
     }
     if (cl.result) {
       const r = cl.result;
-      const msg = r.ok ? 'Clonado completado: ' + r.written + ' bloques escritos en ' + r.target_uid + '.'
-        : 'Clonado con errores en ' + r.target_uid + ': ' + r.failed.map(f => 'bloque ' + f.block + ' (' + f.reason + ')').join(', ');
+      let msg;
+      if (!r.ok) {
+        msg = 'Clonado con errores en ' + r.target_uid + ': ' + r.failed.map(f => 'bloque ' + f.block + ' (' + f.reason + ')').join(', ');
+      } else if (r.uid_copied) {
+        msg = 'Clonado completado: ' + r.written + ' bloques y el UID. La copia tiene ahora el UID ' + r.final_uid
+          + ' (antes ' + r.target_uid + '), igual que la original.';
+      } else {
+        msg = 'Clonado completado: ' + r.written + ' bloques escritos en ' + r.target_uid + '. ' + (r.uid_note || '');
+      }
       cloneVerdict.textContent = msg;
-      cloneVerdict.className = 'access-verdict show ' + (r.ok ? 'ok' : 'bad');
+      cloneVerdict.className = 'access-verdict show ' + (!r.ok ? 'bad' : (r.uid_copied ? 'ok' : 'warn'));
     } else if (cloneMessage) {
       cloneVerdict.textContent = cloneMessage.text;
       cloneVerdict.className = 'access-verdict show ' + (cloneMessage.ok ? 'ok' : 'bad');

@@ -673,21 +673,44 @@ def create_app() -> Flask:
             if identity.uid == dump.identity.uid:
                 return jsonify({"ok": False, "message": "Esa es la tarjeta origen; acerca la de destino."}), 400
             reader.release_card()
+            # Por defecto se intenta copiar también el UID: es lo que hace que
+            # la copia sea idéntica. Si el destino no es magic, solo falla eso.
+            want_uid = bool(body.get("include_block0", True))
             try:
-                report = write_dump(reader, dump, include_block0=bool(body.get("include_block0")))
+                report = write_dump(reader, dump, include_block0=want_uid)
             except Exception as exc:  # noqa: BLE001
                 return jsonify({"ok": False, "message": f"Error escribiendo: {exc}"}), 500
+            # Se vuelve a leer la tarjeta para mostrar el UID con el que ha quedado.
+            reader.release_card()
+            try:
+                after = reader.poll()
+            except Exception:  # noqa: BLE001
+                after = None
+        final_uid = after.uid if after is not None else None
+        uid_copied = final_uid == dump.identity.uid
+        failed = [(b, r) for b, r in report.failed if b != 0]
+        if want_uid and not uid_copied:
+            uid_note = "La tarjeta destino no deja escribir el bloque 0 (no es magic): se han copiado los datos, pero no el UID."
+        elif not want_uid:
+            uid_note = "No se ha copiado el UID: la copia tiene un UID distinto del de la original."
+        else:
+            uid_note = ""
+        if uid_copied:
+            state.magic_by_uid.pop(identity.uid, None)
         result = {
-            "ok": report.ok,
+            "ok": not failed,
             "source_uid": dump.identity.uid,
             "target_uid": identity.uid,
-            "written": len(report.written),
-            "failed": [{"block": b, "reason": r} for b, r in report.failed],
+            "final_uid": final_uid,
+            "uid_copied": uid_copied,
+            "uid_note": uid_note,
+            "written": len([b for b in report.written if b != 0]),
+            "failed": [{"block": b, "reason": r} for b, r in failed],
         }
         with state.lock:
             state.clone_result = result
             state.clone_dump = None
-        return jsonify({"ok": report.ok, **result})
+        return jsonify({"ok": result["ok"], **result})
 
     @app.route("/api/clone/cancel", methods=["POST"])
     def api_clone_cancel():

@@ -7,7 +7,7 @@ Convenciones:
 - **Origen**: Alumno · IA · Software existente (herramienta o librería de terceros)
 - **Validación**: dónde se ha probado (tests con dispositivos simulados, hardware real)
 
-El repositorio tiene 176 tests automatizados que se ejecutan sin hardware
+El repositorio tiene 179 tests automatizados que se ejecutan sin hardware
 (`python -m pytest -q`). El registro detallado del uso de IA está en
 [`uso-ia.md`](uso-ia.md) y la planificación en [`plan.md`](plan.md).
 

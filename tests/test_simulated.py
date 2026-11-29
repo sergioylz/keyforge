@@ -134,3 +134,41 @@ def test_demo_switch_at_runtime(monkeypatch, tmp_path):
     assert client.post("/api/demo", json={"on": False}).get_json()["demo"] is False
     status = client.get("/api/status").get_json()
     assert status["sim"] is None and status["access"]["cards"] == []
+
+
+def _demo_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("KEYFORGE_DEVICE", "sim")
+    monkeypatch.setenv("KEYFORGE_ACCESS_FILE", str(tmp_path / "access.json"))
+    monkeypatch.delenv("KEYFORGE_LOCK_PORT", raising=False)
+    monkeypatch.delenv("KEYFORGE_SIM_CARD", raising=False)
+    from keyforge.web.app import create_app
+
+    return create_app().test_client()
+
+
+def test_gui_clone_copies_uid_by_default_on_cuid(monkeypatch, tmp_path):
+    client = _demo_client(monkeypatch, tmp_path)
+    client.post("/api/sim/place", json={"name": "fabrica"})
+    assert client.post("/api/clone/read").get_json()["ok"]
+    client.post("/api/sim/place", json={"name": "cuid"})
+    r = client.post("/api/clone/write", json={}).get_json()  # sin indicar nada: copia el UID
+    assert r["ok"] and r["uid_copied"] and r["final_uid"] == "5a3c9e21" == r["source_uid"]
+
+
+def test_gui_clone_to_normal_card_copies_data_and_explains_uid(monkeypatch, tmp_path):
+    client = _demo_client(monkeypatch, tmp_path)
+    client.post("/api/sim/place", json={"name": "fabrica"})
+    client.post("/api/clone/read")
+    client.post("/api/sim/place", json={"name": "ndef"})  # Classic normal: bloque 0 de solo lectura
+    r = client.post("/api/clone/write", json={"include_block0": True}).get_json()
+    assert r["ok"] and not r["uid_copied"] and "no es magic" in r["uid_note"]
+    assert r["final_uid"] == r["target_uid"] and r["written"] > 0
+
+
+def test_gui_clone_without_uid_says_so(monkeypatch, tmp_path):
+    client = _demo_client(monkeypatch, tmp_path)
+    client.post("/api/sim/place", json={"name": "fabrica"})
+    client.post("/api/clone/read")
+    client.post("/api/sim/place", json={"name": "cuid"})
+    r = client.post("/api/clone/write", json={"include_block0": False}).get_json()
+    assert r["ok"] and not r["uid_copied"] and "UID distinto" in r["uid_note"]

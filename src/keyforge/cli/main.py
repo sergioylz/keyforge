@@ -197,6 +197,9 @@ def clone(sectors: int, block0: bool, trailers: bool) -> None:
         for block, reason in report.failed:
             click.echo(f"  FALLO bloque {block}: {reason}")
         click.echo("Clonado completado." if report.ok else "Clonado con errores.")
+        if not block0:
+            click.echo("Nota: no se ha copiado el UID; la copia tiene otro UID. "
+                       "Con una magic CUID como destino, usa --block0 para que sea idéntica.")
 
 
 @cli.command()
