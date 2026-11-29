@@ -63,3 +63,46 @@ def test_applications_are_listed():
 def test_not_a_desfire():
     with pytest.raises(DesfireError):
         inventory(lambda apdu: (b"", 0x6A, 0x82), uid="aa")
+
+
+def _sim_inventory(name):
+    from keyforge.core.desfire import inventory
+    from keyforge.devices.simulated import SimulatedDevice
+
+    d = SimulatedDevice(name)
+    ident = d.poll()
+    return inventory(d.transceive, ident.uid)
+
+
+def test_apps_files_and_free_reads():
+    info = _sim_inventory("desfire-apps")
+    assert [a.aid for a in info.apps] == ["A1B2C3", "C0FFEE"]
+    open_app, closed = info.apps
+    assert open_app.crypto == "AES" and open_app.key_versions == [0, 0, 0]
+    files = {f.fid: f for f in open_app.files}
+    assert files[0].content.startswith(b"Club KeyForge - socio 0042")
+    assert files[1].value == 1500
+    assert files[2].content is None and files[2].comm == "cifrada"  # protegido: no se lee
+    assert files[3].free_write and files[3].content.startswith(b"2026-11-20")
+    assert closed.files is None and closed.files_status == "requiere autenticación"
+
+
+def test_free_access_raises_risk_and_findings():
+    info = _sim_inventory("desfire-apps")
+    reasons = dict(info.breakdown)
+    assert reasons["Ficheros legibles sin clave"] == 10
+    assert reasons["Ficheros modificables sin clave"] == 20
+    assert any("modificar sin clave" in text for _, text in info.issues)
+
+
+def test_render_shows_apps_and_content():
+    from keyforge.core.desfire import render_markdown
+
+    md = render_markdown(_sim_inventory("desfire-apps"), "04a1b2c3d4e5f6")
+    assert "#### Aplicación A1B2C3" in md and "Valor legible sin clave: **1500**" in md
+    assert "socio 0042" in md and "solo lectura" in md
+
+
+def test_empty_desfire_unchanged():
+    info = _sim_inventory("desfire")
+    assert info.applications == [] and info.apps == []

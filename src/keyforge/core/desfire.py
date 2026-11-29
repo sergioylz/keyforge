@@ -12,6 +12,19 @@ lector PC/SC como el ACR122U:
   listarlas sin autenticarse.
 - GetFreeMemory (0x6E).
 
+Y dentro de cada aplicación que se pueda listar:
+
+- SelectApplication (0x5A) y GetKeySettings (0x45): configuración y cifrado
+  de las claves de la aplicación; GetKeyVersion (0x64) de cada clave.
+- GetFileIDs (0x6F) y GetFileSettings (0xF5): tipo de cada fichero, tamaño,
+  cifrado de la comunicación y derechos de acceso (qué clave lee o escribe).
+- Si un fichero se puede leer sin clave y en claro, se lee su contenido
+  (ReadData 0xBD, GetValue 0x6C o ReadRecords 0xBB): es justo lo que
+  cualquiera puede sacar de la tarjeta.
+
+Solo se lee; nunca se escribe nada. Úsalo solo con tarjetas propias o con
+permiso: un fichero de lectura libre puede contener datos personales.
+
 Que la tarjeta responda o se niegue ya es información: una DESFire bien
 configurada suele negar el listado sin clave. No se intenta autenticar ni
 probar claves; comprobar si la clave maestra es la de fábrica queda como
@@ -40,6 +53,61 @@ _GENERATIONS = {
 }
 
 _CRYPTO = {0: "DES/3DES", 1: "3K3DES", 2: "AES"}
+
+
+_FILE_TYPES = {
+    0x00: "datos estándar", 0x01: "datos con copia de seguridad", 0x02: "valor (monedero)",
+    0x03: "registros lineales", 0x04: "registros cíclicos", 0x05: "MAC de transacción",
+}
+_COMM = {0x00: "en claro", 0x01: "con MAC", 0x03: "cifrada"}
+FREE, NEVER = 0xE, 0xF
+MAX_APPS, MAX_FILES, MAX_READ = 16, 32, 256
+
+
+def _right(value: int) -> str:
+    if value == FREE:
+        return "libre"
+    if value == NEVER:
+        return "nadie"
+    return f"clave {value}"
+
+
+@dataclass
+class DesfireFile:
+    fid: int
+    type: str = "desconocido"
+    comm: str = "desconocida"
+    read: int = NEVER
+    write: int = NEVER
+    read_write: int = NEVER
+    change: int = NEVER
+    size: int | None = None
+    extra: str = ""
+    content: bytes | None = None  # solo si se pudo leer sin clave
+    value: int | None = None  # ficheros de valor legibles sin clave
+    status: str = ""
+
+    @property
+    def free_read(self) -> bool:
+        return FREE in (self.read, self.read_write)
+
+    @property
+    def free_write(self) -> bool:
+        return FREE in (self.write, self.read_write)
+
+
+@dataclass
+class DesfireApp:
+    aid: str
+    key_settings_readable: bool = False
+    free_file_list: bool | None = None
+    free_create_delete: bool | None = None
+    key_count: int | None = None
+    crypto: str | None = None
+    key_versions: list[int] = field(default_factory=list)
+    files: list[DesfireFile] | None = None  # None = no se pueden listar
+    files_status: str = ""
+    status: str = ""
 
 
 class DesfireError(Exception):
@@ -85,6 +153,7 @@ class DesfireInfo:
     master_key_crypto: str | None = None
     applications: list[str] | None = None  # None = la tarjeta no deja listarlas
     applications_status: str = ""
+    apps: list[DesfireApp] = field(default_factory=list)
     random_uid: bool = False
     issues: list[tuple[str, str]] = field(default_factory=list)
     score: int = 0
@@ -140,10 +209,108 @@ def inventory(transceive: Transceive, uid: str = "") -> DesfireInfo:
     except DesfireError:
         pass
 
+    for aid in (info.applications or [])[:MAX_APPS]:
+        try:
+            info.apps.append(_explore_app(transceive, aid))
+        except DesfireError as exc:
+            info.apps.append(DesfireApp(aid, status=str(exc)))
+    if info.apps:
+        try:
+            _command(transceive, 0x5A, b"\x00\x00\x00")  # volver al nivel de tarjeta
+        except DesfireError:
+            pass
+
     # UID aleatorio: 4 bytes empezando por 0x08 (convención ISO 14443-3)
     info.random_uid = len(uid) == 8 and uid.lower().startswith("08")
     _assess(info)
     return info
+
+
+def _explore_app(transceive: Transceive, aid: str) -> DesfireApp:
+    app = DesfireApp(aid)
+    _, status = _command(transceive, 0x5A, bytes.fromhex(aid)[::-1])
+    if status != _OK:
+        app.status = f"no se pudo seleccionar ({_STATUS.get(status, f'error 0x{status:02X}')})"
+        return app
+
+    data, status = _command(transceive, 0x45)
+    if status == _OK and len(data) >= 2:
+        ks, keys = data[0], data[1]
+        app.key_settings_readable = True
+        app.free_file_list = bool(ks & 0x02)
+        app.free_create_delete = bool(ks & 0x04)
+        app.key_count = keys & 0x0F
+        app.crypto = {0x00: "DES/3DES", 0x40: "3K3DES", 0x80: "AES"}.get(keys & 0xC0, "desconocido")
+        for key_no in range(min(app.key_count, 14)):
+            try:
+                v, st = _command(transceive, 0x64, bytes([key_no]))
+            except DesfireError:
+                break
+            if st != _OK or not v:
+                break
+            app.key_versions.append(v[0])
+
+    data, status = _command(transceive, 0x6F)
+    if status != _OK:
+        app.files_status = _STATUS.get(status, f"error 0x{status:02X}")
+        return app
+    app.files = []
+    for fid in list(data)[:MAX_FILES]:
+        app.files.append(_explore_file(transceive, fid))
+    return app
+
+
+def _explore_file(transceive: Transceive, fid: int) -> DesfireFile:
+    f = DesfireFile(fid)
+    data, status = _command(transceive, 0xF5, bytes([fid]))
+    if status != _OK or len(data) < 4:
+        f.status = _STATUS.get(status, f"error 0x{status:02X}")
+        return f
+    ftype = data[0]
+    f.type = _FILE_TYPES.get(ftype, f"tipo 0x{ftype:02X}")
+    f.comm = _COMM.get(data[1] & 0x03, "desconocida")
+    f.read_write, f.change = data[2] >> 4, data[2] & 0x0F
+    f.read, f.write = data[3] >> 4, data[3] & 0x0F
+    rest = data[4:]
+    if ftype in (0x00, 0x01) and len(rest) >= 3:
+        f.size = int.from_bytes(rest[:3], "little")
+    elif ftype == 0x02 and len(rest) >= 12:
+        lo = int.from_bytes(rest[0:4], "little", signed=True)
+        hi = int.from_bytes(rest[4:8], "little", signed=True)
+        f.extra = f"límites {lo} a {hi}"
+        if len(rest) >= 13 and rest[12] & 0x01:
+            f.extra += ", crédito limitado activado"
+    elif ftype in (0x03, 0x04) and len(rest) >= 9:
+        size = int.from_bytes(rest[0:3], "little")
+        current = int.from_bytes(rest[6:9], "little")
+        f.size = size * current
+        f.extra = f"{current} de {int.from_bytes(rest[3:6], 'little')} registros de {size} bytes"
+
+    # Lectura del contenido: solo si cualquiera puede leerlo y viaja en claro.
+    if f.free_read and data[1] & 0x03 == 0x00:
+        try:
+            if ftype in (0x00, 0x01):
+                length = min(f.size or MAX_READ, MAX_READ)
+                c, st = _command(transceive, 0xBD, bytes([fid]) + b"\x00\x00\x00" + length.to_bytes(3, "little"))
+                if st == _OK:
+                    f.content = c
+            elif ftype == 0x02:
+                c, st = _command(transceive, 0x6C, bytes([fid]))
+                if st == _OK and len(c) >= 4:
+                    f.value = int.from_bytes(c[:4], "little", signed=True)
+            elif ftype in (0x03, 0x04):
+                c, st = _command(transceive, 0xBB, bytes([fid]) + b"\x00\x00\x00" + b"\x00\x00\x00")
+                if st == _OK:
+                    f.content = c[:MAX_READ]
+        except DesfireError:
+            pass
+    return f
+
+
+def _preview(content: bytes) -> str:
+    text = "".join(chr(b) if 32 <= b < 127 else "." for b in content[:48])
+    more = "…" if len(content) > 48 else ""
+    return f"`{content[:24].hex(' ')}{' …' if len(content) > 24 else ''}` («{text}{more}»)"
 
 
 _BASE = {
@@ -176,6 +343,22 @@ def _assess(info: DesfireInfo) -> None:
     if not info.random_uid:
         parts.append(("UID fijo (rastreable)", 5))
         info.issues.append(("informativa", "UID fijo: la tarjeta se puede rastrear; EV2/EV3 permiten activar UID aleatorio."))
+    files = [(a, f) for a in info.apps for f in (a.files or [])]
+    free_read = [(a, f) for a, f in files if f.free_read]
+    free_write = [(a, f) for a, f in files if f.free_write]
+    if free_read:
+        parts.append(("Ficheros legibles sin clave", 10))
+        info.issues.append(("media", f"{len(free_read)} {'fichero se puede' if len(free_read) == 1 else 'ficheros se pueden'} leer sin clave: cualquiera con un lector obtiene su contenido."))
+    if free_write:
+        parts.append(("Ficheros modificables sin clave", 20))
+        info.issues.append(("alta", f"{len(free_write)} {'fichero se puede' if len(free_write) == 1 else 'ficheros se pueden'} modificar sin clave."))
+    if any(a.free_create_delete for a in info.apps):
+        parts.append(("Crear o borrar ficheros sin clave", 10))
+        info.issues.append(("alta", "Alguna aplicación deja crear o borrar ficheros sin su clave maestra."))
+    if any(a.crypto == "DES/3DES" for a in info.apps):
+        info.issues.append(("media", "Alguna aplicación usa claves DES/3DES: mejor AES."))
+    if any(a.key_versions and not any(a.key_versions) for a in info.apps):
+        info.issues.append(("informativa", "En alguna aplicación todas las claves tienen versión 0: puede que no se hayan cambiado nunca."))
     if not info.key_settings_readable and info.applications is None:
         info.issues.append(("informativa", "La tarjeta no expone su configuración sin clave: buena práctica."))
     info.breakdown = parts
@@ -212,11 +395,38 @@ def render_markdown(info: DesfireInfo, uid: str) -> str:
     out += ["", "### Aplicaciones", ""]
     if info.applications is None:
         out.append(f"- No se pueden listar ({info.applications_status}).")
-    elif info.applications:
-        out.append("- " + ", ".join(info.applications))
-    else:
+    elif not info.applications:
         out.append("- Ninguna (tarjeta vacía).")
+    else:
+        out.append(f"- {len(info.applications)}: " + ", ".join(info.applications))
+    for app in info.apps:
+        out += ["", f"#### Aplicación {app.aid}", ""]
+        if app.status:
+            out.append(f"- {app.status}")
+            continue
+        if app.key_settings_readable:
+            versions = f"; versiones {', '.join(str(v) for v in app.key_versions)}" if app.key_versions else ""
+            out.append(f"- **Claves:** {app.key_count} {app.crypto}{versions}")
+            out.append(f"- **Listar ficheros sin clave:** {'sí' if app.free_file_list else 'no'}; "
+                       f"**crear o borrar sin clave:** {'sí' if app.free_create_delete else 'no'}")
+        if app.files is None:
+            out.append(f"- Ficheros: no se pueden listar ({app.files_status}).")
+            continue
+        if not app.files:
+            out.append("- Sin ficheros.")
+        for f in app.files:
+            if f.status:
+                out.append(f"- **Fichero {f.fid}:** {f.status}")
+                continue
+            size = f", {f.size} bytes" if f.size is not None and not f.extra.startswith(("límites",)) else ""
+            extra = f", {f.extra}" if f.extra else ""
+            out.append(f"- **Fichero {f.fid}:** {f.type}{size}{extra}; comunicación {f.comm}; "
+                       f"lee {_right(f.read)}, escribe {_right(f.write)}, lee y escribe {_right(f.read_write)}")
+            if f.value is not None:
+                out.append(f"    - Valor legible sin clave: **{f.value}**")
+            elif f.content is not None:
+                out.append(f"    - Contenido legible sin clave ({len(f.content)} bytes): {_preview(f.content)}")
     out += ["", "### Hallazgos", ""]
     out += [f"- **[{sev}]** {text}" for sev, text in info.issues] or ["- Ninguno."]
-    out += ["", "_Inventario sin claves: no se ha comprobado si la clave maestra es la de fábrica (requiere autenticación DES/AES, trabajo futuro)._", ""]
+    out += ["", "_Inventario sin claves y de solo lectura: no se ha escrito nada en la tarjeta ni se ha comprobado si la clave maestra es la de fábrica (requiere autenticación DES/AES, trabajo futuro)._", ""]
     return "\n".join(out)

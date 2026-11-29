@@ -7,7 +7,7 @@ Convenciones:
 - **Origen**: Alumno · IA · Software existente (herramienta o librería de terceros)
 - **Validación**: dónde se ha probado (tests con dispositivos simulados, hardware real)
 
-El repositorio tiene 158 tests automatizados que se ejecutan sin hardware
+El repositorio tiene 162 tests automatizados que se ejecutan sin hardware
 (`python -m pytest -q`). El registro detallado del uso de IA está en
 [`uso-ia.md`](uso-ia.md) y la planificación en [`plan.md`](plan.md).
 
@@ -25,7 +25,7 @@ El repositorio tiene 158 tests automatizados que se ejecutan sin hardware
 | Nested attack / criptoanálisis Crypto1 propio | ⬜ | — | Fuera del alcance de la asignatura: pasa al TFG. Necesita acceso en bruto a las tramas, que el ACR122U no da. La interfaz (`attacks/nested.py`, `crypto/crypto1.py`) se conserva |
 | Estrategia con IA (hito 4) | ✅ | IA (código) · Alumno (decisión de diseño) | `ai/strategy.py`: hechos de la auditoría → hallazgos por reglas propias con prioridad → plan de remediación redactado por el LLM. Las prioridades las fija el código; al modelo solo llegan recuentos (test). Sin IA, el plan sale igual con las reglas. `attack --plan`, `fleet-audit --plan` y botón «Plan de remediación» en la GUI. Validado con la API real en la GUI el 2026-11-23 |
 | Análisis de seguridad de MIFARE Classic | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (requisito) | `core/analysis.py`: bits de acceso de cada sector según la hoja de datos de NXP (permisos de fábrica, clave B legible, bloques abiertos, bits corruptos), contenido (MAD, NDEF, monederos y saldo, bloques vacíos o aleatorios) y riesgo 0-100 con desglose. CLI `analyze` y botón «Analizar seguridad». Probado con tarjetas simuladas; pendiente de una captura con tarjeta real |
-| Inventario DESFire sin claves | ✅ | IA (código) · Alumno (hardware) | `core/desfire.py`: generación (original, EV1, EV2, EV3, Light), memoria, configuración de la clave maestra, aplicaciones listables, UID aleatorio; hallazgos y riesgo 0-100. **Validado el 2026-11-23** con una DESFire EV1 real (sistema de terceros, solo información pública, sin repetir). Las tarjetas de pago se rechazan a propósito y no se guarda nada. No comprueba si la clave maestra es la de fábrica (requiere autenticación DES/AES: TFG) |
+| Inventario DESFire sin claves | ✅ (tarjeta) · 🔶 (aplicaciones y ficheros) | IA (código) · Alumno (hardware) | `core/desfire.py`: generación (original, EV1, EV2, EV3, Light), memoria, configuración de la clave maestra, aplicaciones listables, UID aleatorio; hallazgos y riesgo 0-100. **Ampliado el 2026-11-29:** dentro de cada aplicación listable, configuración y versiones de sus claves, ficheros con tipo, tamaño, cifrado de la comunicación y derechos de acceso, y lectura del contenido de los ficheros legibles sin clave y en claro (datos, valor y registros). Ficheros legibles o modificables sin clave suman riesgo. Solo lectura. La ampliación está probada con una DESFire simulada con aplicaciones; pendiente de una DESFire propia. **Validado el 2026-11-23** con una DESFire EV1 real (sistema de terceros, solo información pública, sin repetir). Las tarjetas de pago se rechazan a propósito y no se guarda nada. No comprueba si la clave maestra es la de fábrica (requiere autenticación DES/AES: TFG) |
 | Volcado y clonado | ✅ | IA (código) · Alumno (hardware) | `clone.py`, CLI `clone` y GUI. Validado con hardware: copia de contenido (2026-10-17) y clonado con UID en tarjetas magic CUID (2026-10-25), escribiendo el bloque 0 al final y verificando tras reconectar |
 | Revocar copias y reiniciar tarjetas de prueba | ✅ | IA | Validado con hardware el 2026-10-25. Revocar renueva el secreto de la tarjeta puesta; reiniciar escribe datos aleatorios y, en magic, un UID nuevo |
 | Auditoría de flota | ✅ | Alumno (lógica) · IA (CLI y GUI) | Modo automático en la GUI (empezar, acercar tarjetas, detener). Validada con las 10 piezas CUID reales el 2026-10-25. Ahora muestra el riesgo por tarjeta y de la flota, y genera el plan de remediación |
@@ -34,7 +34,7 @@ El repositorio tiene 158 tests automatizados que se ejecutan sin hardware
 | Informe de auditoría en HTML | ✅ (software) | IA (código) · Alumno (idea) | `report_html.py`: un único HTML autocontenido e imprimible con el plan de la flota, el análisis de cada tarjeta, los empleados y el registro de accesos. Botón «Informe HTML» en la GUI y `keyforge fleet-audit --html`. Todo el texto se escapa. Probado en modo demo |
 | Control de acceso con empleados | ✅ (software) · 🔶 (hardware) | IA (código) · Alumno (idea) | `access.py`: varias tarjetas con titular y permiso, registro de accesos, detección de posibles copias (UID de un empleado sin su secreto, o contenido válido con otro UID), revocación por tarjeta y **secreto rotatorio** opcional: cambia en cada acceso, de modo que si se usan una tarjeta y su copia, la segunda se rechaza como «posible copia en uso», aunque el clon tenga el mismo UID. Gestión desde la GUI. Compatible con el fichero antiguo de una sola tarjeta. Probado con lector simulado; pendiente de probar con la cerradura |
 | Validación física (Arduino + relé + cerradura) | ✅ | IA (código) · Alumno (hardware) | Circuito montado y validado; la cerradura abre solo tras verificar el secreto de la tarjeta |
-| Modo demo sin hardware (`--device sim`) | ✅ | IA | Lector y cerradura simulados con seis tarjetas de ejemplo en una mesa de pruebas de la GUI. Permite probar todas las funciones sin hardware |
+| Modo demo sin hardware (`--device sim`) | ✅ | IA | Lector y cerradura simulados con siete tarjetas de ejemplo (entre ellas una DESFire con aplicaciones y ficheros) en una mesa de pruebas de la GUI. Permite probar todas las funciones sin hardware |
 | Interfaz gráfica (Flask, estilo terminal) | ✅ | IA | Lectura en vivo, panel lateral con ficha, informe y análisis, empleados y registro, clonado, flota y plan con IA. Revisada con capturas en cada cambio |
 
 ## Desviaciones respecto al planteamiento
@@ -63,4 +63,5 @@ tarjetas y una metodología de auditoría con evaluación.
 - [ ] Probar el control de acceso con empleados con la cerradura real.
 - [ ] Caso negativo del diccionario (sector con clave propia en una tarjeta de pruebas).
 - [ ] Ultralight/NTAG, si se consigue una tarjeta.
+- [ ] Probar el inventario DESFire ampliado con una DESFire propia (no de terceros).
 - [x] Memoria final (falta el anexo de capturas).

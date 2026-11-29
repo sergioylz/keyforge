@@ -54,6 +54,7 @@ class SimCard:
     blocks: dict[int, bytes] = field(default_factory=dict)
     keys: dict[int, dict[str, bytes]] = field(default_factory=dict)  # sector -> {"A","B"}
     apdu: str | None = None  # "desfire" | "payment"
+    desfire_apps: dict | None = None  # AID -> aplicación (ver _desfire_with_apps)
 
     @property
     def atr(self) -> str:
@@ -104,6 +105,36 @@ def _ndef(card: SimCard) -> None:
     _set_sector(card, 1, NDEF_KEY, NDEF_BITS, FF)
 
 
+def _desfire_with_apps() -> dict:
+    """DESFire de un club ficticio, configurada con errores típicos:
+    una aplicación deja listar y leer ficheros sin clave (socio, saldo,
+    historial que además se puede escribir) y otra está bien cerrada."""
+
+    def rights(read, write, rw, change):
+        return bytes([(rw << 4) | change, (read << 4) | write])
+
+    socio = b"Club KeyForge - socio 0042".ljust(32, b"\x00")
+    historial = [b"2026-11-20 +20.0", b"2026-11-27 -4.50"]
+    return {
+        "A1B2C3": {
+            "ks": 0x0B, "keys": 0x83, "versions": [0, 0, 0],
+            "files": {
+                0: {"type": 0x00, "comm": 0x00, "rights": rights(0xE, 1, 0, 0),
+                    "rest": len(socio).to_bytes(3, "little"), "content": socio},
+                1: {"type": 0x02, "comm": 0x00, "rights": rights(0xE, 1, 1, 0),
+                    "rest": (0).to_bytes(4, "little") + (10000).to_bytes(4, "little") + bytes(4) + b"\x00",
+                    "value": 1500},
+                2: {"type": 0x00, "comm": 0x03, "rights": rights(1, 1, 1, 0),
+                    "rest": (64).to_bytes(3, "little"), "content": bytes(64)},
+                3: {"type": 0x04, "comm": 0x00, "rights": rights(0xE, 0xE, 0, 0),
+                    "rest": (16).to_bytes(3, "little") + (10).to_bytes(3, "little") + len(historial).to_bytes(3, "little"),
+                    "content": b"".join(historial)},
+            },
+        },
+        "C0FFEE": {"ks": 0x09, "keys": 0x82, "versions": [3, 2], "files": None},
+    }
+
+
 def default_catalog() -> dict[str, SimCard]:
     cards = [
         _classic("fabrica", "Llavero Classic de fábrica", "5a3c9e21"),
@@ -111,6 +142,8 @@ def default_catalog() -> dict[str, SimCard]:
         _classic("cuid", "Llavero magic CUID vacío (destino de clonado)", "1c3c76a9", magic="Gen 2 / CUID"),
         _classic("ndef", "Tarjeta NFC con una URL (MAD + NDEF)", "e2b4c618", sector_setup=_ndef),
         SimCard("desfire", "DESFire EV1 de fábrica", "04112233445566", CardType.ISO14443_4, apdu="desfire"),
+        SimCard("desfire-apps", "DESFire EV1 en uso (club con monedero)", "04a1b2c3d4e5f6", CardType.ISO14443_4,
+                apdu="desfire", desfire_apps=_desfire_with_apps()),
         SimCard("pago", "Tarjeta de pago (no se analiza)", "08aabbcc", CardType.ISO14443_4, apdu="payment"),
     ]
     return {c.name: c for c in cards}
@@ -124,6 +157,7 @@ class SimulatedDevice(NFCDevice):
         self.current: str | None = initial if initial in self.catalog else None
         self._auth: tuple[int, str] | None = None
         self._desfire_frames: list = []
+        self._desfire_app: str | None = None  # aplicación seleccionada (None = nivel de tarjeta)
 
     # --- mesa de pruebas ------------------------------------------------
     def place(self, name: str) -> None:
@@ -233,6 +267,10 @@ class SimulatedDevice(NFCDevice):
         ins = apdu[1]
         if ins == 0xAF:
             return self._desfire_frames.pop(0) if self._desfire_frames else (b"", 0x91, 0x1C)
+        if card.desfire_apps is not None:
+            answer = self._desfire_apps_command(card, ins, apdu[5:-1])
+            if answer is not None:
+                return answer
         if ins == 0x5A:
             return b"", 0x91, 0x00
         if ins == 0x60:
@@ -248,6 +286,51 @@ class SimulatedDevice(NFCDevice):
         if ins == 0x6E:
             return bytes([0x00, 0x0E, 0x00]), 0x91, 0x00
         return b"", 0x91, 0x1C
+
+
+    def _desfire_apps_command(self, card: SimCard, ins: int, data: bytes):
+        """Comandos de aplicaciones y ficheros de una DESFire con datos.
+        Devuelve None para lo que se responde igual que en la DESFire vacía."""
+        apps = card.desfire_apps
+        if ins == 0x5A:
+            aid = data[:3][::-1].hex().upper()
+            if aid == "000000":
+                self._desfire_app = None
+                return b"", 0x91, 0x00
+            if aid not in apps:
+                return b"", 0x91, 0xA0  # aplicación no encontrada
+            self._desfire_app = aid
+            return b"", 0x91, 0x00
+        if ins == 0x6A and self._desfire_app is None:
+            return b"".join(bytes.fromhex(a)[::-1] for a in apps), 0x91, 0x00
+        if ins == 0x45 and self._desfire_app is None:
+            return bytes([0x0B, 0x81]), 0x91, 0x00  # se puede listar; clave maestra AES
+        app = apps.get(self._desfire_app) if self._desfire_app else None
+        if app is None:
+            return None
+        if ins == 0x45:
+            return bytes([app["ks"], app["keys"]]), 0x91, 0x00
+        if ins == 0x64:
+            versions = app["versions"]
+            return (bytes([versions[data[0]]]), 0x91, 0x00) if data and data[0] < len(versions) else (b"", 0x91, 0x40)
+        if ins == 0x6F:
+            if not app["ks"] & 0x02 or app["files"] is None:
+                return b"", 0x91, 0xAE
+            return bytes(app["files"]), 0x91, 0x00
+        files = app["files"] or {}
+        f = files.get(data[0]) if data else None
+        if ins in (0xF5, 0xBD, 0x6C, 0xBB) and f is None:
+            return b"", 0x91, 0xF0  # fichero no encontrado
+        if ins == 0xF5:
+            return bytes([f["type"], f["comm"]]) + f["rights"] + f["rest"], 0x91, 0x00
+        if ins in (0xBD, 0x6C, 0xBB):
+            read, rw = f["rights"][1] >> 4, f["rights"][0] >> 4
+            if 0xE not in (read, rw) or f["comm"] != 0x00:
+                return b"", 0x91, 0xAE
+            if ins == 0x6C:
+                return f["value"].to_bytes(4, "little", signed=True), 0x91, 0x00
+            return f["content"], 0x91, 0x00
+        return None
 
 
 class SimulatedLock:

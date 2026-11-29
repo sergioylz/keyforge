@@ -102,7 +102,7 @@ keyforge --device sim gui
 
 La GUI muestra una «mesa de pruebas» con tarjetas de ejemplo (llavero de
 fábrica, monedero mal configurado, llavero magic CUID, tarjeta NFC con URL,
-DESFire EV1 y tarjeta de pago) y una cerradura simulada. Se puede recorrer
+DESFire EV1 vacía, DESFire con aplicaciones y ficheros, y tarjeta de pago) y una cerradura simulada. Se puede recorrer
 todo: análisis, empleados, clonado, detección de copias, flota y plan con IA.
 En la CLI, `KEYFORGE_SIM_CARD=<nombre>` elige la tarjeta puesta (por defecto,
 `fabrica`).
